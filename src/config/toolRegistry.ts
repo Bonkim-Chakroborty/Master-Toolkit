@@ -62,14 +62,15 @@ export const TOOL_CATEGORY_META: Record<
 };
 
 export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
-  // Web Development Tools (5)
+  // Web Development Tools (6)
   {
     id: 'json-formatter',
     slug: 'json-formatter-validator',
     category: 'web_dev',
     phase: 2,
     phaseWeekLabel: { en: 'Phase 2 · Week 3', bn: 'ধাপ ২ · সপ্তাহ ৩' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'json_formatter',
     name: { en: 'JSON Formatter & Validator', bn: 'JSON ফরম্যাটার ও ভ্যালিডেটর' },
     shortDescription: {
       en: 'Validate, pretty-print, minify, and inspect structured JSON payloads safely in the browser.',
@@ -146,7 +147,8 @@ export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
     category: 'web_dev',
     phase: 2,
     phaseWeekLabel: { en: 'Phase 2 · Week 4', bn: 'ধাপ ২ · সপ্তাহ ৪' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'breakpoint_lab',
     name: { en: 'Responsive Grid & Breakpoint Lab', bn: 'রেসপন্সিভ গ্রিড ও ব্রেকপয়েন্ট ল্যাব' },
     shortDescription: {
       en: 'Calculate CSS grid columns, fluid type clamps, and spacing tokens across viewports.',
@@ -196,7 +198,8 @@ export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
     category: 'web_dev',
     phase: 3,
     phaseWeekLabel: { en: 'Phase 3 · Week 5', bn: 'ধাপ ৩ · সপ্তাহ ৫' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'web_vitals',
     name: { en: 'Launch & Web Vitals Audit', bn: 'লঞ্চ ও ওয়েব ভাইটালস অডিট' },
     shortDescription: {
       en: 'Pre-deployment engineering checklist covering accessibility, SEO, caching, and Core Web Vitals.',
@@ -216,14 +219,15 @@ export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
     ],
   },
 
-  // Digital Marketing Tools (5)
+  // Digital Marketing Tools (6)
   {
     id: 'utm-campaign-builder',
     slug: 'utm-campaign-builder',
     category: 'marketing',
     phase: 2,
     phaseWeekLabel: { en: 'Phase 2 · Week 3', bn: 'ধাপ ২ · সপ্তাহ ৩' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'utm_builder',
     name: { en: 'Campaign UTM Builder', bn: 'ক্যাম্পেইন UTM বিল্ডার' },
     shortDescription: {
       en: 'Compose standardized tracking URLs for paid social, search, email, and partner campaigns.',
@@ -326,7 +330,8 @@ export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
     category: 'marketing',
     phase: 3,
     phaseWeekLabel: { en: 'Phase 3 · Week 5', bn: 'ধাপ ৩ · সপ্তাহ ৫' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'email_sequence',
     name: { en: 'Email Sequence Planner', bn: 'ইমেইল সিকোয়েন্স প্ল্যানার' },
     shortDescription: {
       en: 'Map onboarding, newsletter, and follow-up cadences with subject line length checks.',
@@ -351,7 +356,8 @@ export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
     category: 'marketing',
     phase: 3,
     phaseWeekLabel: { en: 'Phase 3 · Week 5', bn: 'ধাপ ৩ · সপ্তাহ ৫' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'roas_calc',
     name: { en: 'ROAS & Funnel Calculator', bn: 'ROAS ও ফানেল ক্যালকুলেটর' },
     shortDescription: {
       en: 'Compute real CTR, CPC, CPA, conversion rate, and break-even ROAS from your own inputs.',
@@ -403,7 +409,8 @@ export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
     category: 'training',
     phase: 2,
     phaseWeekLabel: { en: 'Phase 2 · Week 4', bn: 'ধাপ ২ · সপ্তাহ ৪' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'typing_lab',
     name: { en: 'Bilingual Typing Practice Lab', bn: 'দ্বিভাষিক টাইপিং অনুশীলন ল্যাব' },
     shortDescription: {
       en: 'Measure WPM speed and accuracy with graded English and Bangla practice passages.',
@@ -428,7 +435,8 @@ export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
     category: 'training',
     phase: 2,
     phaseWeekLabel: { en: 'Phase 2 · Week 4', bn: 'ধাপ ২ · সপ্তাহ ৪' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'formula_studio',
     name: { en: 'Spreadsheet Formula Studio', bn: 'স্প্রেডশিট ফর্মুলা স্টুডিও' },
     shortDescription: {
       en: 'Interactive beginner guide for Excel and Google Sheets essentials like SUM, IF, and XLOOKUP.',
@@ -453,7 +461,8 @@ export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
     category: 'training',
     phase: 3,
     phaseWeekLabel: { en: 'Phase 3 · Week 5', bn: 'ধাপ ৩ · সপ্তাহ ৫' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'fundamentals_syllabus',
     name: { en: 'Computer Fundamentals Syllabus', bn: 'কম্পিউটার ফান্ডামেন্টালস সিলেবাস' },
     shortDescription: {
       en: 'Structured beginner curriculum for files, cloud storage, email etiquette, and online safety.',
@@ -478,7 +487,8 @@ export const TOOL_REGISTRY: readonly ToolDescriptor[] = [
     category: 'training',
     phase: 3,
     phaseWeekLabel: { en: 'Phase 3 · Week 6', bn: 'ধাপ ৩ · সপ্তাহ ৬' },
-    status: 'planned',
+    status: 'active',
+    viewId: 'quiz_builder',
     name: { en: 'Trainer Quiz & Rubric Builder', bn: 'প্রশিক্ষক কুইজ ও রুব্রিক বিল্ডার' },
     shortDescription: {
       en: 'Author practical quizzes, grading rubrics, and printable completion checklists for cohorts.',

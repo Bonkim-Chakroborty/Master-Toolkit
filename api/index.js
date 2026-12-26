@@ -9,14 +9,15 @@ import { z as z2 } from "zod";
 
 // src/config/toolRegistry.ts
 var TOOL_REGISTRY = [
-  // Web Development Tools (5)
+  // Web Development Tools (6)
   {
     id: "json-formatter",
     slug: "json-formatter-validator",
     category: "web_dev",
     phase: 2,
     phaseWeekLabel: { en: "Phase 2 \xB7 Week 3", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09E9" },
-    status: "planned",
+    status: "active",
+    viewId: "json_formatter",
     name: { en: "JSON Formatter & Validator", bn: "JSON \u09AB\u09B0\u09AE\u09CD\u09AF\u09BE\u099F\u09BE\u09B0 \u0993 \u09AD\u09CD\u09AF\u09BE\u09B2\u09BF\u09A1\u09C7\u099F\u09B0" },
     shortDescription: {
       en: "Validate, pretty-print, minify, and inspect structured JSON payloads safely in the browser.",
@@ -93,7 +94,8 @@ var TOOL_REGISTRY = [
     category: "web_dev",
     phase: 2,
     phaseWeekLabel: { en: "Phase 2 \xB7 Week 4", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09EA" },
-    status: "planned",
+    status: "active",
+    viewId: "breakpoint_lab",
     name: { en: "Responsive Grid & Breakpoint Lab", bn: "\u09B0\u09C7\u09B8\u09AA\u09A8\u09CD\u09B8\u09BF\u09AD \u0997\u09CD\u09B0\u09BF\u09A1 \u0993 \u09AC\u09CD\u09B0\u09C7\u0995\u09AA\u09AF\u09BC\u09C7\u09A8\u09CD\u099F \u09B2\u09CD\u09AF\u09BE\u09AC" },
     shortDescription: {
       en: "Calculate CSS grid columns, fluid type clamps, and spacing tokens across viewports.",
@@ -143,7 +145,8 @@ var TOOL_REGISTRY = [
     category: "web_dev",
     phase: 3,
     phaseWeekLabel: { en: "Phase 3 \xB7 Week 5", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09EB" },
-    status: "planned",
+    status: "active",
+    viewId: "web_vitals",
     name: { en: "Launch & Web Vitals Audit", bn: "\u09B2\u099E\u09CD\u099A \u0993 \u0993\u09AF\u09BC\u09C7\u09AC \u09AD\u09BE\u0987\u099F\u09BE\u09B2\u09B8 \u0985\u09A1\u09BF\u099F" },
     shortDescription: {
       en: "Pre-deployment engineering checklist covering accessibility, SEO, caching, and Core Web Vitals.",
@@ -162,14 +165,15 @@ var TOOL_REGISTRY = [
       { en: "Printable sign-off summary", bn: "\u09AA\u09CD\u09B0\u09BF\u09A8\u09CD\u099F-\u0989\u09AA\u09AF\u09CB\u0997\u09C0 \u09B8\u09BE\u0987\u09A8-\u0985\u09AB \u09B8\u09BE\u09B0\u09B8\u0982\u0995\u09CD\u09B7\u09C7\u09AA" }
     ]
   },
-  // Digital Marketing Tools (5)
+  // Digital Marketing Tools (6)
   {
     id: "utm-campaign-builder",
     slug: "utm-campaign-builder",
     category: "marketing",
     phase: 2,
     phaseWeekLabel: { en: "Phase 2 \xB7 Week 3", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09E9" },
-    status: "planned",
+    status: "active",
+    viewId: "utm_builder",
     name: { en: "Campaign UTM Builder", bn: "\u0995\u09CD\u09AF\u09BE\u09AE\u09CD\u09AA\u09C7\u0987\u09A8 UTM \u09AC\u09BF\u09B2\u09CD\u09A1\u09BE\u09B0" },
     shortDescription: {
       en: "Compose standardized tracking URLs for paid social, search, email, and partner campaigns.",
@@ -272,7 +276,8 @@ var TOOL_REGISTRY = [
     category: "marketing",
     phase: 3,
     phaseWeekLabel: { en: "Phase 3 \xB7 Week 5", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09EB" },
-    status: "planned",
+    status: "active",
+    viewId: "email_sequence",
     name: { en: "Email Sequence Planner", bn: "\u0987\u09AE\u09C7\u0987\u09B2 \u09B8\u09BF\u0995\u09CB\u09AF\u09BC\u09C7\u09A8\u09CD\u09B8 \u09AA\u09CD\u09B2\u09CD\u09AF\u09BE\u09A8\u09BE\u09B0" },
     shortDescription: {
       en: "Map onboarding, newsletter, and follow-up cadences with subject line length checks.",
@@ -297,7 +302,8 @@ var TOOL_REGISTRY = [
     category: "marketing",
     phase: 3,
     phaseWeekLabel: { en: "Phase 3 \xB7 Week 5", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09EB" },
-    status: "planned",
+    status: "active",
+    viewId: "roas_calc",
     name: { en: "ROAS & Funnel Calculator", bn: "ROAS \u0993 \u09AB\u09BE\u09A8\u09C7\u09B2 \u0995\u09CD\u09AF\u09BE\u09B2\u0995\u09C1\u09B2\u09C7\u099F\u09B0" },
     shortDescription: {
       en: "Compute real CTR, CPC, CPA, conversion rate, and break-even ROAS from your own inputs.",
@@ -348,7 +354,8 @@ var TOOL_REGISTRY = [
     category: "training",
     phase: 2,
     phaseWeekLabel: { en: "Phase 2 \xB7 Week 4", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09EA" },
-    status: "planned",
+    status: "active",
+    viewId: "typing_lab",
     name: { en: "Bilingual Typing Practice Lab", bn: "\u09A6\u09CD\u09AC\u09BF\u09AD\u09BE\u09B7\u09BF\u0995 \u099F\u09BE\u0987\u09AA\u09BF\u0982 \u0985\u09A8\u09C1\u09B6\u09C0\u09B2\u09A8 \u09B2\u09CD\u09AF\u09BE\u09AC" },
     shortDescription: {
       en: "Measure WPM speed and accuracy with graded English and Bangla practice passages.",
@@ -373,7 +380,8 @@ var TOOL_REGISTRY = [
     category: "training",
     phase: 2,
     phaseWeekLabel: { en: "Phase 2 \xB7 Week 4", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09EA" },
-    status: "planned",
+    status: "active",
+    viewId: "formula_studio",
     name: { en: "Spreadsheet Formula Studio", bn: "\u09B8\u09CD\u09AA\u09CD\u09B0\u09C7\u09A1\u09B6\u09BF\u099F \u09AB\u09B0\u09CD\u09AE\u09C1\u09B2\u09BE \u09B8\u09CD\u099F\u09C1\u09A1\u09BF\u0993" },
     shortDescription: {
       en: "Interactive beginner guide for Excel and Google Sheets essentials like SUM, IF, and XLOOKUP.",
@@ -398,7 +406,8 @@ var TOOL_REGISTRY = [
     category: "training",
     phase: 3,
     phaseWeekLabel: { en: "Phase 3 \xB7 Week 5", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09EB" },
-    status: "planned",
+    status: "active",
+    viewId: "fundamentals_syllabus",
     name: { en: "Computer Fundamentals Syllabus", bn: "\u0995\u09AE\u09CD\u09AA\u09BF\u0989\u099F\u09BE\u09B0 \u09AB\u09BE\u09A8\u09CD\u09A1\u09BE\u09AE\u09C7\u09A8\u09CD\u099F\u09BE\u09B2\u09B8 \u09B8\u09BF\u09B2\u09C7\u09AC\u09BE\u09B8" },
     shortDescription: {
       en: "Structured beginner curriculum for files, cloud storage, email etiquette, and online safety.",
@@ -423,7 +432,8 @@ var TOOL_REGISTRY = [
     category: "training",
     phase: 3,
     phaseWeekLabel: { en: "Phase 3 \xB7 Week 6", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09EC" },
-    status: "planned",
+    status: "active",
+    viewId: "quiz_builder",
     name: { en: "Trainer Quiz & Rubric Builder", bn: "\u09AA\u09CD\u09B0\u09B6\u09BF\u0995\u09CD\u09B7\u0995 \u0995\u09C1\u0987\u099C \u0993 \u09B0\u09C1\u09AC\u09CD\u09B0\u09BF\u0995 \u09AC\u09BF\u09B2\u09CD\u09A1\u09BE\u09B0" },
     shortDescription: {
       en: "Author practical quizzes, grading rubrics, and printable completion checklists for cohorts.",
@@ -1027,6 +1037,7 @@ var SlidingWindowRateLimiter = class {
   }
 };
 var aiUserRateLimiter = new SlidingWindowRateLimiter(15, 6e4);
+var verifyIpRateLimiter = new SlidingWindowRateLimiter(20, 6e4);
 
 // server/lib/aiAdapter.ts
 import { GoogleGenAI } from "@google/genai";
@@ -1220,7 +1231,7 @@ async function generateMarketingCopy(input) {
       error: {
         status: 503,
         code: "AI_NOT_CONFIGURED",
-        message: "GEMINI_API_KEY is not configured on the server. Add it in AI Studio Settings \u2192 Secrets."
+        message: "GEMINI_API_KEY is not configured on the server. Add it to your server environment variables."
       }
     };
   }
@@ -1314,7 +1325,7 @@ async function generateMarketingCopy(input) {
           error: {
             status: 503,
             code: "AI_KEY_INVALID",
-            message: "The AI provider rejected the server API key. Verify GEMINI_API_KEY in AI Studio Settings \u2192 Secrets."
+            message: "The AI provider rejected the server API key. Verify GEMINI_API_KEY in your server environment variables."
           }
         };
       }
@@ -1433,6 +1444,7 @@ var PHASE1_TABLES = [
   "user_tool_favorites",
   "audit_events"
 ];
+var PHASE2_TABLES = ["workspace_artifacts"];
 var toolQuerySchema = z2.object({
   q: z2.string().max(120).optional().default(""),
   category: z2.enum(["all", "web_dev", "marketing", "training"]).optional().default("all"),
@@ -1479,7 +1491,14 @@ function serveMigrationFile(filename, res) {
 function createApp() {
   const app2 = express();
   app2.disable("x-powered-by");
+  app2.set("trust proxy", 1);
   app2.use(express.json({ limit: "100kb" }));
+  app2.use("/api", (_req, res, next) => {
+    res.setHeader("X-Content-Type-Options", "nosniff");
+    res.setHeader("Referrer-Policy", "strict-origin-when-cross-origin");
+    res.setHeader("Cache-Control", "no-store");
+    next();
+  });
   app2.get("/api/health", (_req, res) => {
     const payload = {
       status: "ok",
@@ -1490,7 +1509,16 @@ function createApp() {
     };
     res.json(payload);
   });
-  app2.get("/api/supabase/verify", async (_req, res) => {
+  app2.get("/api/supabase/verify", async (req, res) => {
+    const clientIp = (typeof req.headers["x-forwarded-for"] === "string" ? req.headers["x-forwarded-for"].split(",")[0]?.trim() : "") || req.ip || "unknown";
+    const limit = verifyIpRateLimiter.check(clientIp);
+    if (!limit.allowed) {
+      res.setHeader("Retry-After", String(limit.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many verification checks. Retry in ${limit.retryAfterSeconds} seconds.`
+      });
+      return;
+    }
     const { url, urlInfo, anonKey, serviceKey } = getSupabaseServerEnv();
     const validUrl = urlInfo.isValid && url.length > 0;
     const hasAnon = anonKey.length > 10;
@@ -1507,6 +1535,12 @@ function createApp() {
         anonDiffersFromService: hasService ? anonKey !== serviceKey : true,
         allTablesPresent: false,
         tables: PHASE1_TABLES.map((name) => ({
+          name,
+          exists: false,
+          code: "MISSING_CONFIG"
+        })),
+        allPhase2TablesPresent: false,
+        phase2Tables: PHASE2_TABLES.map((name) => ({
           name,
           exists: false,
           code: "MISSING_CONFIG"
@@ -1588,7 +1622,37 @@ function createApp() {
         tableResults.push({ name: tableName, exists: false, code: "NETWORK_ERROR" });
       }
     }
+    const phase2TableResults = [];
+    for (const tableName of PHASE2_TABLES) {
+      if (!dbReachable) {
+        phase2TableResults.push({ name: tableName, exists: false, code: "REST_UNREACHABLE" });
+        continue;
+      }
+      try {
+        const { error, status } = await anonClient.from(tableName).select("id").limit(0);
+        if (!error && status >= 200 && status < 300) {
+          phase2TableResults.push({ name: tableName, exists: true, code: null });
+        } else if (error && (error.code === "42P01" || error.code === "PGRST205" || /does not exist|schema cache/i.test(error.message))) {
+          phase2TableResults.push({
+            name: tableName,
+            exists: false,
+            code: error.code || "TABLE_MISSING"
+          });
+        } else if (error?.code === "42501" || status === 401 || status === 403) {
+          phase2TableResults.push({ name: tableName, exists: true, code: "RLS_PROTECTED" });
+        } else {
+          phase2TableResults.push({
+            name: tableName,
+            exists: false,
+            code: error?.code || `HTTP_${status || 0}`
+          });
+        }
+      } catch {
+        phase2TableResults.push({ name: tableName, exists: false, code: "NETWORK_ERROR" });
+      }
+    }
     const allTablesPresent = dbReachable && tableResults.every((t) => t.exists);
+    const allPhase2TablesPresent = dbReachable && phase2TableResults.every((t) => t.exists);
     res.json({
       configured: true,
       urlShape,
@@ -1599,6 +1663,8 @@ function createApp() {
       anonDiffersFromService: hasService ? anonKey !== serviceKey : true,
       allTablesPresent,
       tables: tableResults,
+      allPhase2TablesPresent,
+      phase2Tables: phase2TableResults,
       checkedAt
     });
   });

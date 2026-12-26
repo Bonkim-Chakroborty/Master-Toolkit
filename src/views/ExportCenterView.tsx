@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
+  Check,
   Download,
   FileCode2,
   FileSpreadsheet,
@@ -7,9 +8,11 @@ import {
   FolderOpen,
   Lock,
   LogIn,
+  Pencil,
   Plus,
   RefreshCw,
   Trash2,
+  X,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useI18n } from '../i18n/I18nContext';
@@ -17,7 +20,9 @@ import {
   deleteWorkspaceArtifact,
   listWorkspaceArtifacts,
   saveWorkspaceArtifact,
+  updateWorkspaceArtifact,
   type WorkspaceArtifactRow,
+  type WorkspaceArtifactType,
 } from '../lib/supabase/artifacts';
 import type { Json } from '../lib/supabase/types';
 import {
@@ -30,10 +35,12 @@ import {
   slugifyFilename,
   type StructuredReport,
 } from '../utils/exportEngine';
+import { artifactRowToStructuredReport } from '../utils/toolkitHelpers';
 import { Button } from '../components/ui/Button';
 import { ExportToolbar } from '../components/export/ExportToolbar';
 
 type ExportTab = 'saved' | 'builder';
+type ArtifactFilter = 'all' | WorkspaceArtifactType;
 
 interface ReportSectionDraft {
   id: string;
@@ -49,78 +56,6 @@ function makeSectionId(): string {
   return `sec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-function artifactToStructuredReport(row: WorkspaceArtifactRow): StructuredReport {
-  const payload =
-    row.payload && typeof row.payload === 'object' && !Array.isArray(row.payload)
-      ? (row.payload as Record<string, unknown>)
-      : {};
-
-  if (row.artifact_type === 'client_report' && Array.isArray(payload.sections)) {
-    const sections = payload.sections
-      .filter((s): s is Record<string, unknown> => Boolean(s) && typeof s === 'object')
-      .map((s) => ({
-        heading: typeof s.heading === 'string' ? s.heading : 'Section',
-        paragraphs: typeof s.content === 'string' ? s.content.split('\n').filter(Boolean) : undefined,
-        bullets: Array.isArray(s.bullets)
-          ? s.bullets.filter((b): b is string => typeof b === 'string')
-          : undefined,
-      }));
-    return {
-      title: row.title,
-      clientName: typeof payload.clientName === 'string' ? payload.clientName : undefined,
-      preparedBy: typeof payload.preparedBy === 'string' ? payload.preparedBy : undefined,
-      generatedAt: row.updated_at.slice(0, 10),
-      locale: row.locale,
-      executiveSummary:
-        typeof payload.executiveSummary === 'string' ? payload.executiveSummary : undefined,
-      sections,
-    };
-  }
-
-  if (row.artifact_type === 'ai_copy' && Array.isArray(payload.items)) {
-    const items = payload.items.filter(
-      (entry): entry is Record<string, unknown> => Boolean(entry) && typeof entry === 'object'
-    );
-    const headers = items.length > 0 ? Object.keys(items[0] ?? {}) : ['Value'];
-    return {
-      title: row.title,
-      generatedAt: row.updated_at.slice(0, 10),
-      locale: row.locale,
-      executiveSummary: typeof payload.summary === 'string' ? payload.summary : undefined,
-      sections: [
-        {
-          heading: typeof payload.mode === 'string' ? payload.mode : 'AI Copy',
-          table: {
-            headers,
-            rows: items.map((item) =>
-              headers.map((k) => String(item[k] ?? ''))
-            ),
-          },
-        },
-      ],
-    };
-  }
-
-  const flatRows = Object.entries(payload).map(([k, v]) => [
-    k,
-    typeof v === 'string' ? v : JSON.stringify(v),
-  ]);
-  return {
-    title: row.title,
-    generatedAt: row.updated_at.slice(0, 10),
-    locale: row.locale,
-    sections: [
-      {
-        heading: row.artifact_type,
-        table: {
-          headers: ['Field', 'Value'],
-          rows: flatRows.length > 0 ? flatRows : [['data', '{}']],
-        },
-      },
-    ],
-  };
-}
-
 export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
   const { t, locale } = useI18n();
   const { user, activeRole, can } = useAuth();
@@ -128,12 +63,17 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
 
   const [tab, setTab] = useState<ExportTab>('saved');
   const [artifacts, setArtifacts] = useState<WorkspaceArtifactRow[]>([]);
+  const [typeFilter, setTypeFilter] = useState<ArtifactFilter>('all');
   const [loading, setLoading] = useState(false);
   const [loadState, setLoadState] = useState<
     'idle' | 'unauthenticated' | 'no_workspace' | 'migration_missing' | 'error'
   >('idle');
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [actionError, setActionError] = useState<string | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingTitle, setEditingTitle] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Quick Report Builder state
   const [reportTitle, setReportTitle] = useState('');
@@ -153,6 +93,7 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
     }
     setLoading(true);
     setLoadError(null);
+    setActionError(null);
     const res = await listWorkspaceArtifacts();
     setLoading(false);
     if (res.ok && res.data) {
@@ -181,12 +122,35 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
     }
   }, [allowed, loadArtifacts, tab]);
 
+  const handleRenameSubmit = async (id: string) => {
+    const trimmed = editingTitle.trim();
+    if (!trimmed) {
+      setActionError(locale === 'bn' ? 'শিরোনাম খালি রাখা যাবে না।' : 'Title cannot be empty.');
+      return;
+    }
+    setBusyId(id);
+    setActionError(null);
+    const res = await updateWorkspaceArtifact(id, { title: trimmed });
+    setBusyId(null);
+    if (res.ok && res.data) {
+      setArtifacts((prev) => prev.map((item) => (item.id === id ? res.data! : item)));
+      setEditingId(null);
+      setEditingTitle('');
+    } else {
+      setActionError(res.errorMessage || (locale === 'bn' ? 'আপডেট করা যায়নি।' : 'Failed to update artifact.'));
+    }
+  };
+
   const handleDelete = async (id: string) => {
     setBusyId(id);
+    setActionError(null);
     const res = await deleteWorkspaceArtifact(id);
     setBusyId(null);
+    setConfirmDeleteId(null);
     if (res.ok) {
       setArtifacts((prev) => prev.filter((item) => item.id !== id));
+    } else {
+      setActionError(res.errorMessage || (locale === 'bn' ? 'মুছে ফেলা যায়নি।' : 'Failed to delete artifact.'));
     }
   };
 
@@ -202,10 +166,7 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
         .filter((s) => s.heading.trim() || s.content.trim())
         .map((s) => ({
           heading: s.heading.trim() || 'Findings',
-          paragraphs: s.content
-            .split('\n')
-            .map((line) => line.trim())
-            .filter(Boolean),
+          body: s.content.trim() || undefined,
         })),
     };
   }, [clientName, executiveSummary, locale, preparedBy, reportTitle, sections, user]);
@@ -239,6 +200,9 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
     }
     return { ok: false, hint: saveRes.errorMessage || t.phase2.common.exportError };
   }, [clientName, executiveSummary, loadArtifacts, locale, preparedBy, reportTitle, sections, t, user]);
+
+  const visibleArtifacts =
+    typeFilter === 'all' ? artifacts : artifacts.filter((a) => a.artifact_type === typeFilter);
 
   if (!allowed) {
     return (
@@ -327,6 +291,23 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
 
       {tab === 'saved' && (
         <section className="space-y-4">
+          {actionError && (
+            <div
+              role="alert"
+              className="rounded-xl border border-[#FECACA] bg-[#FEF2F2] px-4 py-3 text-sm text-[#991B1B] flex items-center justify-between gap-3"
+            >
+              <span>{actionError}</span>
+              <button
+                type="button"
+                onClick={() => setActionError(null)}
+                aria-label="Dismiss error"
+                className="text-[#991B1B] hover:opacity-75 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
           {loadState === 'unauthenticated' && (
             <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="text-sm text-[#1E3A8A]">
@@ -359,7 +340,37 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
             </div>
           )}
 
-          {loadState === 'idle' && !loading && artifacts.length === 0 && (
+          {artifacts.length > 0 && (
+            <div className="flex flex-wrap items-center gap-2">
+              {(['all', 'ai_copy', 'seo_audit', 'woo_catalog', 'client_report'] as const).map(
+                (key) => {
+                  const active = typeFilter === key;
+                  const label =
+                    key === 'all'
+                      ? locale === 'bn'
+                        ? 'সব ধরন'
+                        : 'All types'
+                      : t.phase2.exports.typeLabels[key];
+                  return (
+                    <button
+                      key={key}
+                      type="button"
+                      onClick={() => setTypeFilter(key)}
+                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                        active
+                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                          : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
+                      }`}
+                    >
+                      {label}
+                    </button>
+                  );
+                }
+              )}
+            </div>
+          )}
+
+          {loadState === 'idle' && !loading && visibleArtifacts.length === 0 && (
             <div className="rounded-xl border border-dashed border-[#CBD5E1] bg-white p-8 text-center">
               <FolderOpen className="w-8 h-8 text-[#94A3B8] mx-auto" aria-hidden="true" />
               <h2 className="text-base font-semibold text-[#0F172A] mt-3">
@@ -371,17 +382,19 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
             </div>
           )}
 
-          {artifacts.length > 0 && (
+          {visibleArtifacts.length > 0 && (
             <div className="space-y-3">
-              {artifacts.map((row) => {
+              {visibleArtifacts.map((row) => {
                 const baseName = slugifyFilename(row.title);
-                const report = artifactToStructuredReport(row);
+                const report = artifactRowToStructuredReport(row);
+                const isEditing = editingId === row.id;
+                const isConfirmingDelete = confirmDeleteId === row.id;
                 return (
                   <article
                     key={row.id}
                     className="rounded-xl border border-[#E2E8F0] bg-white p-4 flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4"
                   >
-                    <div className="min-w-0">
+                    <div className="min-w-0 flex-1">
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="inline-flex items-center px-2 py-0.5 rounded bg-[#F1F5F9] text-[#334155] text-xs font-medium">
                           {t.phase2.exports.typeLabels[row.artifact_type]}
@@ -390,9 +403,50 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
                           {row.locale.toUpperCase()} · {row.updated_at.slice(0, 10)}
                         </span>
                       </div>
-                      <h3 className="text-sm font-semibold text-[#0F172A] mt-1.5 truncate">
-                        {row.title}
-                      </h3>
+                      {isEditing ? (
+                        <form
+                          className="mt-2 flex items-center gap-2 max-w-md"
+                          onSubmit={(e) => {
+                            e.preventDefault();
+                            void handleRenameSubmit(row.id);
+                          }}
+                        >
+                          <input
+                            type="text"
+                            maxLength={160}
+                            value={editingTitle}
+                            onChange={(e) => setEditingTitle(e.target.value)}
+                            aria-label={locale === 'bn' ? 'নতুন শিরোনাম' : 'New title'}
+                            className="flex-1 rounded-lg border border-[#CBD5E1] px-2.5 py-1 text-sm text-[#0F172A] focus:outline-none focus:ring-2 focus:ring-[#2563EB]/20 focus:border-[#2563EB]"
+                            autoFocus
+                          />
+                          <Button
+                            type="submit"
+                            variant="primary"
+                            size="sm"
+                            disabled={busyId === row.id}
+                            aria-label={locale === 'bn' ? 'সংরক্ষণ করুন' : 'Save title'}
+                          >
+                            <Check className="w-3.5 h-3.5" aria-hidden="true" />
+                          </Button>
+                          <Button
+                            type="button"
+                            variant="secondary"
+                            size="sm"
+                            onClick={() => {
+                              setEditingId(null);
+                              setEditingTitle('');
+                            }}
+                            aria-label={locale === 'bn' ? 'বাতিল করুন' : 'Cancel rename'}
+                          >
+                            <X className="w-3.5 h-3.5" aria-hidden="true" />
+                          </Button>
+                        </form>
+                      ) : (
+                        <h3 className="text-sm font-semibold text-[#0F172A] mt-1.5 truncate">
+                          {row.title}
+                        </h3>
+                      )}
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
@@ -432,11 +486,49 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
                         variant="secondary"
                         size="sm"
                         disabled={busyId === row.id}
-                        onClick={() => void handleDelete(row.id)}
-                        aria-label={t.phase2.exports.deleteArtifact}
+                        onClick={() => {
+                          setEditingId(row.id);
+                          setEditingTitle(row.title);
+                          setConfirmDeleteId(null);
+                        }}
+                        aria-label={locale === 'bn' ? 'শিরোনাম পরিবর্তন' : 'Rename artifact'}
                       >
-                        <Trash2 className="w-3.5 h-3.5 text-[#B91C1C]" aria-hidden="true" />
+                        <Pencil className="w-3.5 h-3.5 text-[#334155]" aria-hidden="true" />
                       </Button>
+                      {isConfirmingDelete ? (
+                        <div className="inline-flex items-center gap-1">
+                          <Button
+                            variant="secondary"
+                            size="sm"
+                            disabled={busyId === row.id}
+                            onClick={() => void handleDelete(row.id)}
+                          >
+                            <span className="text-[#B91C1C]">
+                              {locale === 'bn' ? 'নিশ্চিত মুছুন' : 'Confirm'}
+                            </span>
+                          </Button>
+                          <Button
+                            variant="ghost"
+                            size="sm"
+                            onClick={() => setConfirmDeleteId(null)}
+                          >
+                            {locale === 'bn' ? 'বাতিল' : 'Cancel'}
+                          </Button>
+                        </div>
+                      ) : (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          disabled={busyId === row.id}
+                          onClick={() => {
+                            setConfirmDeleteId(row.id);
+                            setEditingId(null);
+                          }}
+                          aria-label={t.phase2.exports.deleteArtifact}
+                        >
+                          <Trash2 className="w-3.5 h-3.5 text-[#B91C1C]" aria-hidden="true" />
+                        </Button>
+                      )}
                     </div>
                   </article>
                 );

@@ -59,3 +59,7 @@ export class SlidingWindowRateLimiter {
 
 // 15 AI generation requests per minute per verified user
 export const aiUserRateLimiter = new SlidingWindowRateLimiter(15, 60_000);
+
+// 20 Supabase verification probes per minute per IP to prevent abuse on free tier
+export const verifyIpRateLimiter = new SlidingWindowRateLimiter(20, 60_000);
+

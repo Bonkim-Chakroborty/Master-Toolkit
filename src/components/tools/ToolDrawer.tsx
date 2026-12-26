@@ -165,10 +165,14 @@ export function ToolDrawer({
               <div className="border border-[#E2E8F0] rounded-lg divide-y divide-[#F1F5F9] font-mono text-xs">
                 {[
                   { method: 'GET', route: '/api/health' },
+                  { method: 'GET', route: '/api/supabase/verify' },
                   { method: 'GET', route: '/api/tools?q=&category=&phase=&role=' },
                   { method: 'GET', route: '/api/roles' },
                   { method: 'GET', route: '/api/roadmap' },
                   { method: 'GET', route: '/api/migrations/phase1' },
+                  { method: 'GET', route: '/api/migrations/phase2' },
+                  { method: 'GET', route: '/api/ai/status' },
+                  { method: 'POST', route: '/api/ai/generate' },
                 ].map((endpoint) => (
                   <div
                     key={endpoint.route}

@@ -249,7 +249,7 @@ export async function generateMarketingCopy(
         status: 503,
         code: 'AI_NOT_CONFIGURED',
         message:
-          'GEMINI_API_KEY is not configured on the server. Add it in AI Studio Settings → Secrets.',
+          'GEMINI_API_KEY is not configured on the server. Add it to your server environment variables.',
       },
     };
   }
@@ -362,7 +362,7 @@ export async function generateMarketingCopy(
             status: 503,
             code: 'AI_KEY_INVALID',
             message:
-              'The AI provider rejected the server API key. Verify GEMINI_API_KEY in AI Studio Settings → Secrets.',
+              'The AI provider rejected the server API key. Verify GEMINI_API_KEY in your server environment variables.',
           },
         };
       }

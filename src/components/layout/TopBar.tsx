@@ -31,6 +31,16 @@ export function TopBar({
     roles: t.nav.roles,
     roadmap: t.nav.roadmap,
     settings: t.nav.settings,
+    json_formatter: t.nav.jsonFormatter,
+    breakpoint_lab: t.nav.breakpointLab,
+    utm_builder: t.nav.utmBuilder,
+    roas_calc: t.nav.roasCalc,
+    typing_lab: t.nav.typingLab,
+    formula_studio: t.nav.formulaStudio,
+    web_vitals: t.nav.webVitals,
+    email_sequence: t.nav.emailSequence,
+    fundamentals_syllabus: t.nav.fundamentalsSyllabus,
+    quiz_builder: t.nav.quizBuilder,
   };
 
   return (

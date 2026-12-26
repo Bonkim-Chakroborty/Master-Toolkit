@@ -9,4 +9,14 @@ export type WorkspaceViewId =
   | 'exports'
   | 'roles'
   | 'roadmap'
-  | 'settings';
+  | 'settings'
+  | 'json_formatter'
+  | 'breakpoint_lab'
+  | 'utm_builder'
+  | 'roas_calc'
+  | 'typing_lab'
+  | 'formula_studio'
+  | 'web_vitals'
+  | 'email_sequence'
+  | 'fundamentals_syllabus'
+  | 'quiz_builder';

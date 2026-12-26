@@ -11,6 +11,7 @@ import { APPROVED_ROADMAP } from '../src/config/roadmap.ts';
 import { filterTools, summarizeToolRegistry } from '../src/utils/toolFilters.ts';
 import { inspectSupabaseUrl } from '../src/lib/supabase/url.ts';
 import { createAiRouter } from './routes/aiRoutes.ts';
+import { verifyIpRateLimiter } from './lib/rateLimit.ts';
 import type { BackendHealthStatus, UserRole } from '../src/types/auth.ts';
 import type { ToolCategory, ToolPhase } from '../src/types/tools.ts';
 
@@ -25,6 +26,8 @@ const PHASE1_TABLES = [
   'user_tool_favorites',
   'audit_events',
 ] as const;
+
+const PHASE2_TABLES = ['workspace_artifacts'] as const;
 
 const toolQuerySchema = z.object({
   q: z.string().max(120).optional().default(''),
@@ -90,7 +93,16 @@ function serveMigrationFile(filename: string, res: Response): void {
 export function createApp() {
   const app = express();
   app.disable('x-powered-by');
+  app.set('trust proxy', 1);
   app.use(express.json({ limit: '100kb' }));
+
+  // Defensive security headers for all API endpoints
+  app.use('/api', (_req: Request, res: Response, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
 
   // Server-side health & readiness endpoint (never leaks secrets)
   app.get('/api/health', (_req: Request, res: Response) => {
@@ -106,7 +118,22 @@ export function createApp() {
 
   // Live read-only Supabase connectivity & Phase 1 table verification
   // Never returns secrets, tokens, URLs, or row data.
-  app.get('/api/supabase/verify', async (_req: Request, res: Response) => {
+  app.get('/api/supabase/verify', async (req: Request, res: Response) => {
+    const clientIp =
+      (typeof req.headers['x-forwarded-for'] === 'string'
+        ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
+        : '') ||
+      req.ip ||
+      'unknown';
+    const limit = verifyIpRateLimiter.check(clientIp);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many verification checks. Retry in ${limit.retryAfterSeconds} seconds.`,
+      });
+      return;
+    }
+
     const { url, urlInfo, anonKey, serviceKey } = getSupabaseServerEnv();
     const validUrl = urlInfo.isValid && url.length > 0;
     const hasAnon = anonKey.length > 10;
@@ -124,6 +151,12 @@ export function createApp() {
         anonDiffersFromService: hasService ? anonKey !== serviceKey : true,
         allTablesPresent: false,
         tables: PHASE1_TABLES.map((name) => ({
+          name,
+          exists: false,
+          code: 'MISSING_CONFIG',
+        })),
+        allPhase2TablesPresent: false,
+        phase2Tables: PHASE2_TABLES.map((name) => ({
           name,
           exists: false,
           code: 'MISSING_CONFIG',
@@ -232,7 +265,48 @@ export function createApp() {
       }
     }
 
+    const phase2TableResults: { name: string; exists: boolean; code: string | null }[] = [];
+    for (const tableName of PHASE2_TABLES) {
+      if (!dbReachable) {
+        phase2TableResults.push({ name: tableName, exists: false, code: 'REST_UNREACHABLE' });
+        continue;
+      }
+      try {
+        const { error, status } = await anonClient
+          .from(tableName)
+          .select('id')
+          .limit(0);
+
+        if (!error && status >= 200 && status < 300) {
+          phase2TableResults.push({ name: tableName, exists: true, code: null });
+        } else if (
+          error &&
+          (error.code === '42P01' ||
+            error.code === 'PGRST205' ||
+            /does not exist|schema cache/i.test(error.message))
+        ) {
+          phase2TableResults.push({
+            name: tableName,
+            exists: false,
+            code: error.code || 'TABLE_MISSING',
+          });
+        } else if (error?.code === '42501' || status === 401 || status === 403) {
+          // Revoked anon access proves the table exists and is strictly protected
+          phase2TableResults.push({ name: tableName, exists: true, code: 'RLS_PROTECTED' });
+        } else {
+          phase2TableResults.push({
+            name: tableName,
+            exists: false,
+            code: error?.code || `HTTP_${status || 0}`,
+          });
+        }
+      } catch {
+        phase2TableResults.push({ name: tableName, exists: false, code: 'NETWORK_ERROR' });
+      }
+    }
+
     const allTablesPresent = dbReachable && tableResults.every((t) => t.exists);
+    const allPhase2TablesPresent = dbReachable && phase2TableResults.every((t) => t.exists);
     res.json({
       configured: true,
       urlShape,
@@ -243,6 +317,8 @@ export function createApp() {
       anonDiffersFromService: hasService ? anonKey !== serviceKey : true,
       allTablesPresent,
       tables: tableResults,
+      allPhase2TablesPresent,
+      phase2Tables: phase2TableResults,
       checkedAt,
     });
   });

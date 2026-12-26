@@ -19,6 +19,19 @@ import { AiStoryAdStudioView } from './views/AiStoryAdStudioView';
 import { SeoAuditView } from './views/SeoAuditView';
 import { WooCommerceHelpersView } from './views/WooCommerceHelpersView';
 import { ExportCenterView } from './views/ExportCenterView';
+import { JsonFormatterWorkbench } from './views/tools/JsonFormatterWorkbench';
+import { BreakpointLabWorkbench } from './views/tools/BreakpointLabWorkbench';
+import { UtmBuilderWorkbench } from './views/tools/UtmBuilderWorkbench';
+import { RoasCalculatorWorkbench } from './views/tools/RoasCalculatorWorkbench';
+import { TypingLabWorkbench } from './views/tools/TypingLabWorkbench';
+import { FormulaStudioWorkbench } from './views/tools/FormulaStudioWorkbench';
+import { ChecklistWorkbench } from './views/tools/ChecklistWorkbench';
+import { EmailSequenceWorkbench } from './views/tools/EmailSequenceWorkbench';
+import { QuizRubricWorkbench } from './views/tools/QuizRubricWorkbench';
+import {
+  FUNDAMENTALS_SYLLABUS_CHECKLIST,
+  WEB_VITALS_CHECKLIST,
+} from './data/toolkitReferenceData';
 
 const INITIAL_FILTERS: ToolFilterCriteria = {
   query: '',
@@ -97,7 +110,7 @@ function WorkspaceShell() {
           onOpenAuthModal={() => setAuthModalOpen(true)}
         />
 
-        <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <main className="flex-1 w-full min-w-0 max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
           {activeView === 'dashboard' && (
             <DashboardView
               criteria={criteria}
@@ -147,6 +160,43 @@ function WorkspaceShell() {
 
           {activeView === 'settings' && (
             <SettingsView density={density} onChangeDensity={setDensity} />
+          )}
+
+          {activeView === 'json_formatter' && <JsonFormatterWorkbench />}
+          {activeView === 'breakpoint_lab' && <BreakpointLabWorkbench />}
+          {activeView === 'utm_builder' && <UtmBuilderWorkbench />}
+          {activeView === 'roas_calc' && <RoasCalculatorWorkbench />}
+          {activeView === 'typing_lab' && <TypingLabWorkbench />}
+          {activeView === 'formula_studio' && <FormulaStudioWorkbench />}
+          {activeView === 'email_sequence' && <EmailSequenceWorkbench />}
+          {activeView === 'quiz_builder' && <QuizRubricWorkbench />}
+          {activeView === 'web_vitals' && (
+            <ChecklistWorkbench
+              eyebrow={{ en: 'Web Development · Release QA', bn: 'ওয়েব ডেভেলপমেন্ট · রিলিজ QA' }}
+              title={{ en: 'Launch & Web Vitals Audit', bn: 'লঞ্চ ও ওয়েব ভাইটালস অডিট' }}
+              subtitle={{
+                en: 'Verify Core Web Vitals, accessibility, caching, and security headers before shipping.',
+                bn: 'প্রোডাকশনে নেওয়ার আগে Core Web Vitals, অ্যাক্সেসিবিলিটি, ক্যাশিং ও নিরাপত্তা যাচাই করুন।',
+              }}
+              accentColor="#1D4ED8"
+              items={WEB_VITALS_CHECKLIST}
+              filenameBase="web-vitals-launch-audit"
+              minRole="admin_trainer"
+            />
+          )}
+          {activeView === 'fundamentals_syllabus' && (
+            <ChecklistWorkbench
+              eyebrow={{ en: 'Basic Computer & Training', bn: 'বেসিক কম্পিউটার ও ট্রেনিং' }}
+              title={{ en: 'Computer Fundamentals Syllabus', bn: 'কম্পিউটার ফান্ডামেন্টালস সিলেবাস' }}
+              subtitle={{
+                en: 'Track module completion across files, cloud storage, email etiquette, office essentials, and online safety.',
+                bn: 'ফাইল, ক্লাউড স্টোরেজ, ইমেইল শিষ্টাচার, অফিস ও অনলাইন নিরাপত্তার মডিউল অগ্রগতি ট্র্যাক করুন।',
+              }}
+              accentColor="#4338CA"
+              items={FUNDAMENTALS_SYLLABUS_CHECKLIST}
+              filenameBase="computer-fundamentals-syllabus"
+              minRole="student_viewer"
+            />
           )}
         </main>
 

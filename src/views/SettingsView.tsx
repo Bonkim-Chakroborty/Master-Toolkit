@@ -13,6 +13,12 @@ import { useI18n } from '../i18n/I18nContext';
 import type { DisplayDensity } from '../lib/useWorkspacePreferences';
 import { Button } from '../components/ui/Button';
 
+interface VerifyTableEntry {
+  name: string;
+  exists: boolean;
+  code: string | null;
+}
+
 interface VerifyResponse {
   configured: boolean;
   authReachable: boolean;
@@ -20,7 +26,9 @@ interface VerifyResponse {
   dbReachable: boolean;
   anonDiffersFromService: boolean;
   allTablesPresent: boolean;
-  tables: { name: string; exists: boolean; code: string | null }[];
+  tables: VerifyTableEntry[];
+  allPhase2TablesPresent?: boolean;
+  phase2Tables?: VerifyTableEntry[];
   checkedAt: string;
   error?: string;
 }
@@ -33,6 +41,7 @@ interface SettingsViewProps {
 export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
   const { locale, setLocale, t } = useI18n();
   const { health } = useAuth();
+  const [migrationTab, setMigrationTab] = useState<'phase1' | 'phase2'>('phase1');
   const [sql, setSql] = useState<string>('');
   const [sqlFilename, setSqlFilename] = useState<string>('001_phase1_foundation.sql');
   const [sqlError, setSqlError] = useState<string | null>(null);
@@ -44,7 +53,9 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
 
   useEffect(() => {
     let active = true;
-    fetch('/api/migrations/phase1')
+    const endpoint = migrationTab === 'phase1' ? '/api/migrations/phase1' : '/api/migrations/phase2';
+    setSql('');
+    fetch(endpoint)
       .then(async (res) => {
         if (!res.ok) throw new Error('Failed to load migration');
         const data = (await res.json()) as { filename: string; sql: string };
@@ -60,7 +71,7 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
     return () => {
       active = false;
     };
-  }, [t.settings.migrationError]);
+  }, [migrationTab, t.settings.migrationError]);
 
   const handleVerifyConnection = async () => {
     setVerifying(true);
@@ -91,16 +102,19 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
     {
       label: t.settings.dbStatusLabel,
       configured: Boolean(health?.database.configured),
+      optional: false,
       icon: Database,
     },
     {
       label: t.settings.authStatusLabel,
       configured: Boolean(health?.database.authConfigured),
+      optional: false,
       icon: ShieldCheck,
     },
     {
       label: t.settings.serviceKeyLabel,
       configured: Boolean(health?.database.serviceKeyConfigured),
+      optional: true,
       icon: KeyRound,
     },
   ];
@@ -238,6 +252,16 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
         <ul className="divide-y divide-[#F1F5F9]">
           {readinessItems.map((item) => {
             const Icon = item.icon;
+            const statusText = item.configured
+              ? t.settings.statusConnected
+              : item.optional
+                ? t.settings.statusOptional
+                : t.settings.statusPending;
+            const statusClass = item.configured
+              ? 'text-[#15803D]'
+              : item.optional
+                ? 'text-[#64748B]'
+                : 'text-[#B45309]';
             return (
               <li
                 key={item.label}
@@ -249,12 +273,8 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
                     {item.label}
                   </span>
                 </div>
-                <span
-                  className={`text-xs font-medium whitespace-nowrap ${
-                    item.configured ? 'text-[#15803D]' : 'text-[#B45309]'
-                  }`}
-                >
-                  {item.configured ? t.settings.statusConnected : t.settings.statusPending}
+                <span className={`text-xs font-medium whitespace-nowrap ${statusClass}`}>
+                  {statusText}
                 </span>
               </li>
             );
@@ -325,7 +345,9 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
                     }`}
                   >
                     {tbl.exists
-                      ? t.settings.verifyTablePresent
+                      ? tbl.code === 'RLS_PROTECTED'
+                        ? `${t.settings.verifyTablePresent} (RLS)`
+                        : t.settings.verifyTablePresent
                       : verifyResult.dbReachable
                         ? t.settings.verifyTableMissing
                         : t.settings.verifyUnreachable}
@@ -333,6 +355,41 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
                 </div>
               ))}
             </div>
+
+            {verifyResult.phase2Tables && verifyResult.phase2Tables.length > 0 && (
+              <div className="pt-2 border-t border-[#E2E8F0] space-y-1.5">
+                <p className="text-xs font-medium text-[#475569]">
+                  {t.settings.verifyPhase2Heading}
+                </p>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-x-8 gap-y-2">
+                  {verifyResult.phase2Tables.map((tbl) => (
+                    <div
+                      key={tbl.name}
+                      className="flex items-center justify-between gap-4 text-xs py-1"
+                    >
+                      <span className="font-mono text-[#0F172A] truncate">{tbl.name}</span>
+                      <span
+                        className={`font-medium whitespace-nowrap ${
+                          tbl.exists
+                            ? 'text-[#15803D]'
+                            : verifyResult.dbReachable
+                              ? 'text-[#B45309]'
+                              : 'text-[#B91C1C]'
+                        }`}
+                      >
+                        {tbl.exists
+                          ? tbl.code === 'RLS_PROTECTED'
+                            ? `${t.settings.verifyTablePresent} (RLS)`
+                            : t.settings.verifyTablePresent
+                          : verifyResult.dbReachable
+                            ? t.settings.verifyTableMissing
+                            : t.settings.verifyUnreachable}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )}
           </div>
         )}
 
@@ -343,7 +400,8 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
           <div className="flex flex-wrap gap-x-5 gap-y-1.5 font-mono text-xs text-[#0F172A]">
             <span>VITE_SUPABASE_URL</span>
             <span>VITE_SUPABASE_ANON_KEY</span>
-            <span>SUPABASE_SERVICE_ROLE_KEY</span>
+            <span>GEMINI_API_KEY</span>
+            <span className="text-[#64748B]">SUPABASE_SERVICE_ROLE_KEY (optional)</span>
           </div>
         </div>
       </section>
@@ -351,14 +409,32 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
       {/* SQL Migration Preview */}
       <section className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
         <div className="p-5 sm:p-6 border-b border-[#F1F5F9] flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
-          <div className="space-y-1 max-w-2xl">
+          <div className="space-y-2 max-w-2xl">
             <h2 className="text-base font-semibold text-[#0F172A]">
               {t.settings.migrationHeading}
             </h2>
             <p className="text-xs text-[#64748B] leading-relaxed">
               {t.settings.migrationDesc}
             </p>
-            <p className="font-mono text-xs text-[#475569] pt-1">
+            <div className="inline-flex items-center p-1 bg-[#F1F5F9] rounded-lg border border-[#E2E8F0]">
+              {(['phase1', 'phase2'] as const).map((tabKey) => (
+                <button
+                  key={tabKey}
+                  type="button"
+                  onClick={() => setMigrationTab(tabKey)}
+                  className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${
+                    migrationTab === tabKey
+                      ? 'bg-white text-[#0F172A]'
+                      : 'text-[#64748B] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {tabKey === 'phase1'
+                    ? t.settings.migrationPhase1Tab
+                    : t.settings.migrationPhase2Tab}
+                </button>
+              ))}
+            </div>
+            <p className="font-mono text-xs text-[#475569]">
               supabase/migrations/{sqlFilename}
             </p>
           </div>

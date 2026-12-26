@@ -1,0 +1,342 @@
+import 'dotenv/config';
+import express, { type Request, type Response } from 'express';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { createClient } from '@supabase/supabase-js';
+import { createServer as createViteServer } from 'vite';
+import { z } from 'zod';
+import { TOOL_REGISTRY } from './src/config/toolRegistry.ts';
+import { getRoleList, PERMISSION_CATALOG } from './src/config/roles.ts';
+import { APPROVED_ROADMAP } from './src/config/roadmap.ts';
+import { filterTools, summarizeToolRegistry } from './src/utils/toolFilters.ts';
+import { inspectSupabaseUrl } from './src/lib/supabase/url.ts';
+import { createAiRouter } from './server/routes/aiRoutes.ts';
+import type { BackendHealthStatus, UserRole } from './src/types/auth.ts';
+import type { ToolCategory, ToolPhase } from './src/types/tools.ts';
+
+const __filename = fileURLToPath(import.meta.url);
+const __dirname = path.dirname(__filename);
+const PORT = Number(process.env.PORT) || 3000;
+const IS_PROD = process.env.NODE_ENV === 'production';
+
+const PHASE1_TABLES = [
+  'profiles',
+  'workspaces',
+  'workspace_members',
+  'tools',
+  'user_tool_favorites',
+  'audit_events',
+] as const;
+
+const toolQuerySchema = z.object({
+  q: z.string().max(120).optional().default(''),
+  category: z.enum(['all', 'web_dev', 'marketing', 'training']).optional().default('all'),
+  phase: z.enum(['all', '1', '2', '3']).optional().default('all'),
+  role: z
+    .enum(['super_admin', 'admin_trainer', 'team_member', 'student_viewer'])
+    .optional()
+    .default('super_admin'),
+});
+
+function getSupabaseServerEnv() {
+  const rawUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || '';
+  const urlInfo = inspectSupabaseUrl(rawUrl);
+  const anonKey = (
+    process.env.VITE_SUPABASE_ANON_KEY ||
+    process.env.SUPABASE_ANON_KEY ||
+    ''
+  ).trim();
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || '').trim();
+  return { url: urlInfo.normalizedUrl ?? '', urlInfo, anonKey, serviceKey };
+}
+
+function getDatabaseReadiness(): BackendHealthStatus['database'] {
+  const { urlInfo, anonKey, serviceKey } = getSupabaseServerEnv();
+  return {
+    provider: 'supabase-postgresql',
+    configured: urlInfo.isValid && anonKey.length > 10,
+    authConfigured: urlInfo.isValid && anonKey.length > 10,
+    serviceKeyConfigured: serviceKey.length > 10,
+  };
+}
+
+async function startServer() {
+  const app = express();
+  app.disable('x-powered-by');
+  app.use(express.json({ limit: '100kb' }));
+
+  // Server-side health & readiness endpoint (never leaks secrets)
+  app.get('/api/health', (_req: Request, res: Response) => {
+    const payload: BackendHealthStatus = {
+      status: 'ok',
+      timestamp: new Date().toISOString(),
+      runtime: 'vite-express',
+      database: getDatabaseReadiness(),
+      toolRegistryCount: TOOL_REGISTRY.length,
+    };
+    res.json(payload);
+  });
+
+  // Live read-only Supabase connectivity & Phase 1 table verification
+  // Never returns secrets, tokens, URLs, or row data.
+  app.get('/api/supabase/verify', async (_req: Request, res: Response) => {
+    const { url, urlInfo, anonKey, serviceKey } = getSupabaseServerEnv();
+    const validUrl = urlInfo.isValid && url.length > 0;
+    const hasAnon = anonKey.length > 10;
+    const hasService = serviceKey.length > 10;
+    const checkedAt = new Date().toISOString();
+    const { urlShape } = urlInfo;
+
+    if (!validUrl || !hasAnon) {
+      res.status(503).json({
+        configured: false,
+        urlShape,
+        authReachable: false,
+        authStatus: null,
+        dbReachable: false,
+        anonDiffersFromService: hasService ? anonKey !== serviceKey : true,
+        allTablesPresent: false,
+        tables: PHASE1_TABLES.map((name) => ({
+          name,
+          exists: false,
+          code: 'MISSING_CONFIG',
+        })),
+        checkedAt,
+        error: 'Supabase URL or anon key is missing or not a valid Supabase HTTPS project URL.',
+      });
+      return;
+    }
+
+    const baseUrl = url;
+    let authReachable = false;
+    let authStatus: number | null = null;
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6000);
+      const authHealthRes = await fetch(`${baseUrl}/auth/v1/health`, {
+        method: 'GET',
+        headers: { apikey: anonKey },
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      authStatus = authHealthRes.status;
+      const authCt = authHealthRes.headers.get('content-type') || '';
+      authReachable = authHealthRes.ok && authCt.includes('application/json');
+    } catch {
+      authReachable = false;
+    }
+
+    let dbReachable = false;
+    let restStatus: number | null = null;
+    const tableResults: { name: string; exists: boolean; code: string | null }[] = [];
+
+    // Probe PostgREST root/table endpoints directly so non-JSON 404/HTML hosts are never misclassified.
+    // Only attach Authorization: Bearer for legacy 3-part JWT anon keys (modern sb_publishable_ keys use apikey only).
+    try {
+      const controller = new AbortController();
+      const timeout = setTimeout(() => controller.abort(), 6000);
+      const restHeaders: Record<string, string> = { apikey: anonKey };
+      if (anonKey.split('.').length === 3) {
+        restHeaders.Authorization = `Bearer ${anonKey}`;
+      }
+      const restProbe = await fetch(`${baseUrl}/rest/v1/`, {
+        method: 'GET',
+        headers: restHeaders,
+        signal: controller.signal,
+      });
+      clearTimeout(timeout);
+      restStatus = restProbe.status;
+      const restCt = restProbe.headers.get('content-type') || '';
+      dbReachable =
+        restProbe.status >= 200 &&
+        restProbe.status < 500 &&
+        restProbe.status !== 404 &&
+        (restCt.includes('application/json') || restCt.includes('openapi+json'));
+    } catch {
+      dbReachable = false;
+    }
+
+    const anonClient = createClient(baseUrl, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false },
+    });
+
+    for (const tableName of PHASE1_TABLES) {
+      if (!dbReachable) {
+        tableResults.push({ name: tableName, exists: false, code: 'REST_UNREACHABLE' });
+        continue;
+      }
+      try {
+        const keyCol =
+          tableName === 'workspace_members'
+            ? 'workspace_id'
+            : tableName === 'user_tool_favorites'
+              ? 'user_id'
+              : 'id';
+        const { error, status } = await anonClient
+          .from(tableName)
+          .select(keyCol)
+          .limit(0);
+
+        if (!error && status >= 200 && status < 300) {
+          tableResults.push({ name: tableName, exists: true, code: null });
+        } else if (
+          error &&
+          (error.code === '42P01' ||
+            error.code === 'PGRST205' ||
+            /does not exist|schema cache/i.test(error.message))
+        ) {
+          tableResults.push({
+            name: tableName,
+            exists: false,
+            code: error.code || 'TABLE_MISSING',
+          });
+        } else if (error && error.code === '42501') {
+          // Permission denied by RLS proves table exists and RLS is enforced
+          tableResults.push({ name: tableName, exists: true, code: 'RLS_PROTECTED' });
+        } else {
+          tableResults.push({
+            name: tableName,
+            exists: false,
+            code: error?.code || `HTTP_${status || 0}`,
+          });
+        }
+      } catch {
+        tableResults.push({ name: tableName, exists: false, code: 'NETWORK_ERROR' });
+      }
+    }
+
+    const allTablesPresent = dbReachable && tableResults.every((t) => t.exists);
+    res.json({
+      configured: true,
+      urlShape,
+      authReachable,
+      authStatus,
+      dbReachable,
+      restStatus,
+      anonDiffersFromService: hasService ? anonKey !== serviceKey : true,
+      allTablesPresent,
+      tables: tableResults,
+      checkedAt,
+    });
+  });
+
+  // Modular tool registry API with strict query validation
+  app.get('/api/tools', (req: Request, res: Response) => {
+    const parsed = toolQuerySchema.safeParse(req.query);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: 'Invalid query parameters',
+        details: parsed.error.flatten().fieldErrors,
+      });
+      return;
+    }
+
+    const { q, category, phase, role } = parsed.data;
+    const phaseValue: 'all' | ToolPhase =
+      phase === 'all' ? 'all' : (Number(phase) as ToolPhase);
+
+    const filtered = filterTools(
+      TOOL_REGISTRY,
+      {
+        query: q,
+        category: category as 'all' | ToolCategory,
+        phase: phaseValue,
+        accessScope: 'all',
+        onlyPinned: false,
+      },
+      role as UserRole,
+      []
+    );
+
+    res.json({
+      items: filtered,
+      summary: summarizeToolRegistry(TOOL_REGISTRY, role as UserRole),
+    });
+  });
+
+  // Roles & permissions catalog API
+  app.get('/api/roles', (_req: Request, res: Response) => {
+    res.json({
+      roles: getRoleList(),
+      permissions: PERMISSION_CATALOG,
+    });
+  });
+
+  // 6-Week approved roadmap API
+  app.get('/api/roadmap', (_req: Request, res: Response) => {
+    res.json({ phases: APPROVED_ROADMAP });
+  });
+
+  // Safe static SQL migration reader (strictly confined to supabase/migrations)
+  app.get('/api/migrations/phase1', (_req: Request, res: Response) => {
+    const migrationsDir = path.resolve(__dirname, 'supabase', 'migrations');
+    const targetFile = path.resolve(migrationsDir, '001_phase1_foundation.sql');
+    if (!targetFile.startsWith(migrationsDir + path.sep)) {
+      res.status(403).json({ error: 'Access denied' });
+      return;
+    }
+
+    if (!fs.existsSync(targetFile)) {
+      res.status(404).json({ error: 'Migration file not found' });
+      return;
+    }
+
+    const sql = fs.readFileSync(targetFile, 'utf8');
+    res.json({
+      filename: '001_phase1_foundation.sql',
+      sql,
+    });
+  });
+
+  app.get('/api/migrations/phase2', (_req: Request, res: Response) => {
+    const migrationsDir = path.resolve(__dirname, 'supabase', 'migrations');
+    const targetFile = path.resolve(migrationsDir, '002_phase2_workspace_artifacts.sql');
+    if (!targetFile.startsWith(migrationsDir + path.sep)) {
+      res.status(403).json({ error: 'Access denied' });
+      return;
+    }
+
+    if (!fs.existsSync(targetFile)) {
+      res.status(404).json({ error: 'Migration file not found' });
+      return;
+    }
+
+    const sql = fs.readFileSync(targetFile, 'utf8');
+    res.json({
+      filename: '002_phase2_workspace_artifacts.sql',
+      sql,
+    });
+  });
+
+  // Protected Phase 2 server-side AI routes (Supabase JWT + workspace RBAC + rate limit)
+  app.use('/api/ai', createAiRouter());
+
+  // Unknown API routes return JSON 404 instead of SPA index.html
+  app.all('/api/*', (_req: Request, res: Response) => {
+    res.status(404).json({ error: 'API route not found' });
+  });
+
+  if (IS_PROD) {
+    const distDir = path.resolve(__dirname, 'dist');
+    app.use(express.static(distDir));
+    app.get('*', (_req: Request, res: Response) => {
+      res.sendFile(path.resolve(distDir, 'index.html'));
+    });
+  } else {
+    const vite = await createViteServer({
+      server: { middlewareMode: true },
+      appType: 'spa',
+    });
+    app.use(vite.middlewares);
+  }
+
+  app.listen(PORT, '0.0.0.0', () => {
+    console.log(`Master All-in-One Toolkit server listening on port ${PORT}`);
+  });
+}
+
+startServer().catch((err) => {
+  console.error('Failed to start server:', err);
+  process.exit(1);
+});

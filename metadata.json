@@ -1,0 +1,6 @@
+{
+  "name": "Master All-in-One Toolkit",
+  "description": "A modular bilingual workspace combining Web Development, Digital Marketing, and Basic Computer & Training tools with role-based access control.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

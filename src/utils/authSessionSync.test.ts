@@ -6,7 +6,6 @@ import {
   createCrossTabAuthSync,
   isSupabaseAuthStorageKey,
   parseAuthSyncSignal,
-  shouldPromoteToSyncedConfirmation,
   shouldTriggerSyncForStorageEvent,
   type AuthSyncSignal,
   type BroadcastChannelLike,
@@ -71,10 +70,12 @@ function createFakeBroadcastHub() {
 }
 
 test('auth sync signals are strictly validated and never retain sensitive fields', () => {
-  const signal = createAuthSyncSignal('email_confirmed', 1735230000000, 'nonce-1');
+  const signal = createAuthSyncSignal('session_changed', 1735230000000, 'nonce-1');
   assert.deepEqual(Object.keys(signal).sort(), ['at', 'nonce', 'type']);
 
-  const parsed = parseAuthSyncSignal(JSON.stringify({ ...signal, password: 'LEAK', access_token: 'JWT' }));
+  const parsed = parseAuthSyncSignal(
+    JSON.stringify({ ...signal, password: 'LEAK', access_token: 'JWT' })
+  );
   assert.deepEqual(parsed, signal);
   assert.equal('password' in (parsed ?? {}), false);
   assert.equal('access_token' in (parsed ?? {}), false);
@@ -82,9 +83,10 @@ test('auth sync signals are strictly validated and never retain sensitive fields
   assert.equal(parseAuthSyncSignal(null), null);
   assert.equal(parseAuthSyncSignal(''), null);
   assert.equal(parseAuthSyncSignal('not-json'), null);
+  assert.equal(parseAuthSyncSignal({ type: 'email_confirmed', at: 1, nonce: 'n' }), null);
   assert.equal(parseAuthSyncSignal({ type: 'admin_override', at: 1, nonce: 'n' }), null);
-  assert.equal(parseAuthSyncSignal({ type: 'email_confirmed', at: Number.NaN, nonce: 'n' }), null);
-  assert.equal(parseAuthSyncSignal({ type: 'email_confirmed', at: 1, nonce: '' }), null);
+  assert.equal(parseAuthSyncSignal({ type: 'session_changed', at: Number.NaN, nonce: 'n' }), null);
+  assert.equal(parseAuthSyncSignal({ type: 'session_changed', at: 1, nonce: '' }), null);
   assert.equal(parseAuthSyncSignal('x'.repeat(300)), null);
 });
 
@@ -97,11 +99,11 @@ test('storage key matching catches Supabase session tokens and ignores PKCE code
   assert.equal(shouldTriggerSyncForStorageEvent(AUTH_SYNC_STORAGE_KEY), true);
   assert.equal(shouldTriggerSyncForStorageEvent('sb-fgsbhelrddaabhzfljry-auth-token'), true);
   assert.equal(shouldTriggerSyncForStorageEvent('sb-fgsbhelrddaabhzfljry-auth-token-code-verifier'), false);
-  assert.equal(shouldTriggerSyncForStorageEvent(null), true); // localStorage.clear()
+  assert.equal(shouldTriggerSyncForStorageEvent(null), true);
   assert.equal(shouldTriggerSyncForStorageEvent('unrelated-key'), false);
 });
 
-test('cross-tab confirmation sync delivers wake-up signal once via BroadcastChannel and storage fallback', () => {
+test('cross-tab session sync delivers wake-up signal once via BroadcastChannel and storage fallback', () => {
   const hub = createFakeBroadcastHub();
   const tabAWindow = new FakeEventTarget();
   const tabBWindow = new FakeEventTarget();
@@ -125,7 +127,6 @@ test('cross-tab confirmation sync delivers wake-up signal once via BroadcastChan
     storage: {
       setItem: (key, value) => {
         writtenKeys.push({ key, value });
-        // Simulate browser delivering the same storage event to Tab A.
         tabAWindow.emit('storage', { key, newValue: value });
       },
     },
@@ -133,81 +134,40 @@ test('cross-tab confirmation sync delivers wake-up signal once via BroadcastChan
     doc: tabBDoc,
   });
 
-  tabB.publish('email_confirmed');
+  tabB.publish('session_changed');
 
-  // Deduplicated by nonce so Tab A processes the confirmation wake-up exactly once.
   assert.equal(receivedByA.length, 1);
   assert.equal(receivedByA[0]?.reason, 'broadcast');
-  assert.equal(receivedByA[0]?.signal?.type, 'email_confirmed');
+  assert.equal(receivedByA[0]?.signal?.type, 'session_changed');
   assert.equal(writtenKeys.length, 1);
   assert.equal(writtenKeys[0]?.key, AUTH_SYNC_STORAGE_KEY);
   assert.equal(writtenKeys[0]?.value.includes('password'), false);
 
-  // Supabase's own auth-token storage write also wakes Tab A.
+  tabB.publish('signed_out');
+  assert.equal(receivedByA.length, 2);
+  assert.equal(receivedByA[1]?.signal?.type, 'signed_out');
+
   tabAWindow.emit('storage', { key: 'sb-fgsbhelrddaabhzfljry-auth-token', newValue: '{}' });
-  assert.equal(receivedByA.length, 2);
-  assert.equal(receivedByA[1]?.reason, 'storage');
-  assert.equal(receivedByA[1]?.signal, null);
-
-  // Unrelated storage key is ignored.
-  tabAWindow.emit('storage', { key: 'theme', newValue: 'light' });
-  assert.equal(receivedByA.length, 2);
-
-  // Window focus and becoming visible trigger fallback checks; hidden visibility does not.
-  tabAWindow.emit('focus', {});
   assert.equal(receivedByA.length, 3);
-  assert.equal(receivedByA[2]?.reason, 'focus');
+  assert.equal(receivedByA[2]?.reason, 'storage');
+
+  tabAWindow.emit('storage', { key: 'theme', newValue: 'light' });
+  assert.equal(receivedByA.length, 3);
+
+  tabAWindow.emit('focus', {});
+  assert.equal(receivedByA.length, 4);
 
   tabADoc.visibilityState = 'hidden';
   tabADoc.emit('visibilitychange', {});
-  assert.equal(receivedByA.length, 3);
+  assert.equal(receivedByA.length, 4);
 
   tabADoc.visibilityState = 'visible';
   tabADoc.emit('visibilitychange', {});
-  assert.equal(receivedByA.length, 4);
-  assert.equal(receivedByA[3]?.reason, 'visibility');
+  assert.equal(receivedByA.length, 5);
 
-  // Disposal cleans up all channels and listeners.
   tabA.dispose();
   tabB.dispose();
   assert.equal(hub.size(), 0);
   tabAWindow.emit('focus', {});
-  assert.equal(receivedByA.length, 4);
-});
-
-test('shouldPromoteToSyncedConfirmation only promotes when awaiting confirmation or explicit email_confirmed signal', () => {
-  assert.equal(
-    shouldPromoteToSyncedConfirmation({
-      previousUserId: null,
-      nextUserId: 'user-1',
-      awaitingConfirmation: true,
-    }),
-    true
-  );
-  assert.equal(
-    shouldPromoteToSyncedConfirmation({
-      previousUserId: null,
-      nextUserId: 'user-1',
-      awaitingConfirmation: false,
-      signalType: 'email_confirmed',
-    }),
-    true
-  );
-  assert.equal(
-    shouldPromoteToSyncedConfirmation({
-      previousUserId: null,
-      nextUserId: 'user-1',
-      awaitingConfirmation: false,
-      signalType: 'session_changed',
-    }),
-    false
-  );
-  assert.equal(
-    shouldPromoteToSyncedConfirmation({
-      previousUserId: 'user-1',
-      nextUserId: 'user-1',
-      awaitingConfirmation: false,
-    }),
-    false
-  );
+  assert.equal(receivedByA.length, 5);
 });

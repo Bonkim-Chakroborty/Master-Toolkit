@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
-import { Check, Info, Mail, X } from 'lucide-react';
+import { Info, X } from 'lucide-react';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { ROLE_DEFINITIONS } from '../../config/roles';
@@ -9,17 +9,17 @@ interface AuthModalProps {
   open: boolean;
   onClose: () => void;
   onGoToSettings: () => void;
+  onAuthenticated?: () => void;
   initialMode?: 'signin' | 'signup';
 }
 
 type AuthMode = 'signin' | 'signup';
 
-const RESEND_COOLDOWN_SECONDS = 60;
-
 export function AuthModal({
   open,
   onClose,
   onGoToSettings,
+  onAuthenticated,
   initialMode = 'signin',
 }: AuthModalProps) {
   const {
@@ -28,19 +28,13 @@ export function AuthModal({
     supabaseReady,
     signInWithEmail,
     signUpWithEmail,
-    resendConfirmationEmail,
     signOut,
   } = useAuth();
   const { t, pick } = useI18n();
   const [mode, setMode] = useState<AuthMode>(initialMode);
-  const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<string | null>(null);
-  const [notice, setNotice] = useState<string | null>(null);
-  const [pendingConfirmEmail, setPendingConfirmEmail] = useState<string | null>(null);
-  const [resending, setResending] = useState(false);
-  const [cooldown, setCooldown] = useState(0);
   const [submitting, setSubmitting] = useState(false);
   const openedWhileSignedOutRef = useRef(false);
 
@@ -52,7 +46,6 @@ export function AuthModal({
     openedWhileSignedOutRef.current = user === null;
     setMode(initialMode);
     setError(null);
-    setNotice(null);
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
@@ -65,67 +58,25 @@ export function AuthModal({
   useEffect(() => {
     if (open && user && openedWhileSignedOutRef.current) {
       openedWhileSignedOutRef.current = false;
-      setFullName('');
       setEmail('');
       setPassword('');
-      setPendingConfirmEmail(null);
       setError(null);
-      setNotice(null);
       onClose();
+      onAuthenticated?.();
     }
-  }, [open, user, onClose]);
-
-  useEffect(() => {
-    if (cooldown <= 0) return;
-    const timer = window.setInterval(() => {
-      setCooldown((prev) => (prev <= 1 ? 0 : prev - 1));
-    }, 1000);
-    return () => window.clearInterval(timer);
-  }, [cooldown]);
+  }, [open, user, onClose, onAuthenticated]);
 
   if (!open) return null;
 
   const switchMode = (next: AuthMode) => {
     setMode(next);
     setError(null);
-    setNotice(null);
-  };
-
-  const handleResend = async () => {
-    const targetEmail = (pendingConfirmEmail || email).trim();
-    if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(targetEmail)) {
-      setError(t.authModal.validationError);
-      return;
-    }
-    setError(null);
-    setResending(true);
-    const result = await resendConfirmationEmail(targetEmail);
-    setResending(false);
-
-    if (!result.ok) {
-      setError(result.rateLimited ? t.authModal.resendRateLimit : result.error ?? t.authModal.callbackErrorBody);
-      if (result.rateLimited) {
-        setCooldown(RESEND_COOLDOWN_SECONDS);
-      }
-      return;
-    }
-
-    setPendingConfirmEmail(targetEmail);
-    setNotice(t.authModal.resendSuccess);
-    setCooldown(RESEND_COOLDOWN_SECONDS);
   };
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault();
     setError(null);
-    setNotice(null);
     const trimmedEmail = email.trim();
-    const trimmedName = fullName.trim();
-
-    if (mode === 'signup' && trimmedName.length < 2) {
-      setError(t.authModal.nameValidationError);
-      return;
-    }
 
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(trimmedEmail) || password.length < 6) {
       setError(t.authModal.validationError);
@@ -136,37 +87,25 @@ export function AuthModal({
     const result =
       mode === 'signin'
         ? await signInWithEmail(trimmedEmail, password)
-        : await signUpWithEmail(trimmedEmail, password, trimmedName);
+        : await signUpWithEmail(trimmedEmail, password);
     setSubmitting(false);
 
     if (!result.ok) {
-      if (result.needsEmailConfirmation) {
-        setPendingConfirmEmail(trimmedEmail);
-        setNotice(t.authModal.unconfirmedLoginNotice);
-        setPassword('');
-        return;
+      if (result.alreadyRegistered) {
+        setError(t.authModal.alreadyRegisteredError);
+      } else if (result.serverConfirmationEnabled) {
+        setError(t.authModal.serverConfirmationEnabledError);
+      } else {
+        setError(result.error ?? t.authModal.unconfiguredTitle);
       }
-      setError(result.error ?? t.authModal.unconfiguredTitle);
       return;
     }
 
-    if (mode === 'signup' && result.needsEmailConfirmation) {
-      setPendingConfirmEmail(trimmedEmail);
-      setNotice(
-        result.alreadyRegistered
-          ? t.authModal.alreadyRegisteredNotice
-          : t.authModal.checkEmailNotice
-      );
-      setCooldown(RESEND_COOLDOWN_SECONDS);
-      setPassword('');
-      return;
-    }
-
-    setFullName('');
+    openedWhileSignedOutRef.current = false;
     setEmail('');
     setPassword('');
-    setPendingConfirmEmail(null);
     onClose();
+    onAuthenticated?.();
   };
 
   return (
@@ -228,7 +167,6 @@ export function AuthModal({
             </div>
           ) : (
             <>
-              {/* Mode Switch: Sign In / Create Account */}
               <div
                 className="grid grid-cols-2 gap-1 p-1 bg-[#F1F5F9] rounded-lg border border-[#E2E8F0]"
                 role="tablist"
@@ -272,58 +210,7 @@ export function AuthModal({
                 </div>
               )}
 
-              {notice && (
-                <div
-                  className="p-3.5 rounded-lg bg-[#F0FDF4] border border-[#BBF7D0] space-y-2.5"
-                  role="status"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <Check className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" aria-hidden="true" />
-                    <p className="text-xs text-[#166534] leading-relaxed">{notice}</p>
-                  </div>
-                  {pendingConfirmEmail && (
-                    <div className="flex items-center justify-between gap-2 pt-1 pl-6">
-                      <button
-                        type="button"
-                        onClick={() => void handleResend()}
-                        disabled={resending || cooldown > 0}
-                        className="inline-flex items-center gap-1.5 text-xs font-medium text-[#15803D] hover:underline disabled:opacity-60 disabled:no-underline cursor-pointer disabled:cursor-not-allowed"
-                      >
-                        <Mail className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>
-                          {resending
-                            ? t.authModal.resendingButton
-                            : cooldown > 0
-                              ? `${t.authModal.resendCooldown} ${cooldown}s`
-                              : t.authModal.resendButton}
-                        </span>
-                      </button>
-                    </div>
-                  )}
-                </div>
-              )}
-
               <form onSubmit={handleSubmit} className="space-y-3.5" noValidate>
-                {mode === 'signup' && (
-                  <div>
-                    <label
-                      htmlFor="auth-full-name"
-                      className="block text-xs font-medium text-[#334155] mb-1.5"
-                    >
-                      {t.authModal.fullNameLabel}
-                    </label>
-                    <input
-                      id="auth-full-name"
-                      type="text"
-                      value={fullName}
-                      onChange={(e) => setFullName(e.target.value)}
-                      placeholder="Full name"
-                      autoComplete="name"
-                      className="w-full h-9 px-3 text-sm bg-white border border-[#E2E8F0] rounded-lg text-[#0F172A] focus:outline-none focus:border-[#1D4ED8] focus:ring-2 focus:ring-[#1D4ED8]/15"
-                    />
-                  </div>
-                )}
-
                 <div>
                   <label
                     htmlFor="auth-email"
@@ -360,7 +247,7 @@ export function AuthModal({
                 </div>
 
                 {error && (
-                  <p className="text-xs text-[#B91C1C]" role="alert">
+                  <p className="text-xs text-[#B91C1C] leading-relaxed" role="alert">
                     {error}
                   </p>
                 )}

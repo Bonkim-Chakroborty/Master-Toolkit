@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useState } from 'react';
-import { AlertTriangle, Check, Loader2, X } from 'lucide-react';
 import { I18nProvider, useI18n } from './i18n/I18nContext';
 import { AuthProvider, useAuth } from './lib/auth/AuthContext';
 import { useWorkspacePreferences } from './lib/useWorkspacePreferences';
@@ -31,7 +30,7 @@ const INITIAL_FILTERS: ToolFilterCriteria = {
 
 function WorkspaceShell() {
   const { t } = useI18n();
-  const { activeRole, authCallbackState, clearAuthCallbackState } = useAuth();
+  const { activeRole } = useAuth();
   const {
     pinnedToolIds,
     togglePin,
@@ -68,12 +67,6 @@ function WorkspaceShell() {
     window.scrollTo({ top: 0, behavior: 'auto' });
   }, []);
 
-  useEffect(() => {
-    if (authCallbackState.state === 'success' || authCallbackState.state === 'already_confirmed') {
-      handleNavigate('dashboard');
-    }
-  }, [authCallbackState.state, handleNavigate]);
-
   const handleSelectTool = useCallback(
     (tool: ToolDescriptor) => {
       if (tool.status === 'active' && tool.viewId && canRoleAccessTool(activeRole, tool)) {
@@ -105,101 +98,6 @@ function WorkspaceShell() {
         />
 
         <main className="flex-1 w-full max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
-          {authCallbackState.state !== 'idle' && (
-            <div className="mb-6">
-              {authCallbackState.state === 'verifying' && (
-                <div
-                  role="status"
-                  className="rounded-lg border border-[#BFDBFE] bg-[#EFF6FF] px-4 py-3 flex items-center gap-2.5 text-sm text-[#1E3A8A]"
-                >
-                  <Loader2 className="w-4 h-4 animate-spin shrink-0" aria-hidden="true" />
-                  <span>{t.authModal.callbackVerifying}</span>
-                </div>
-              )}
-
-              {(authCallbackState.state === 'success' ||
-                authCallbackState.state === 'already_confirmed') && (
-                <div
-                  role="status"
-                  className="rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 flex items-start justify-between gap-3 text-sm text-[#166534]"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <Check className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" aria-hidden="true" />
-                    <div>
-                      <p className="font-semibold">
-                        {authCallbackState.state === 'already_confirmed'
-                          ? t.authModal.callbackAlreadyConfirmedTitle
-                          : authCallbackState.source === 'synced'
-                            ? t.authModal.callbackSyncedTitle
-                            : t.authModal.callbackSuccessTitle}
-                      </p>
-                      <p className="text-xs mt-0.5 leading-relaxed">
-                        {authCallbackState.state === 'already_confirmed'
-                          ? t.authModal.callbackAlreadyConfirmedBody
-                          : authCallbackState.source === 'synced'
-                            ? t.authModal.callbackSyncedBody
-                            : t.authModal.callbackSuccessBody}
-                        {authCallbackState.email ? ` (${authCallbackState.email})` : ''}
-                      </p>
-                    </div>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={clearAuthCallbackState}
-                    aria-label={t.authModal.callbackDismiss}
-                    className="text-[#15803D] hover:opacity-75 cursor-pointer shrink-0"
-                  >
-                    <X className="w-4 h-4" aria-hidden="true" />
-                  </button>
-                </div>
-              )}
-
-              {authCallbackState.state === 'error' && (
-                <div
-                  role="alert"
-                  className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 text-sm text-[#92400E]"
-                >
-                  <div className="flex items-start gap-2.5">
-                    <AlertTriangle className="w-4 h-4 text-[#B45309] shrink-0 mt-0.5" aria-hidden="true" />
-                    <div>
-                      <p className="font-semibold">
-                        {authCallbackState.reason === 'expired'
-                          ? t.authModal.callbackExpiredTitle
-                          : authCallbackState.reason === 'pkce_verifier_missing'
-                            ? t.authModal.callbackPkceTitle
-                            : t.authModal.callbackErrorTitle}
-                      </p>
-                      <p className="text-xs mt-0.5 leading-relaxed">
-                        {authCallbackState.reason === 'expired'
-                          ? t.authModal.callbackExpiredBody
-                          : authCallbackState.reason === 'pkce_verifier_missing'
-                            ? t.authModal.callbackPkceBody
-                            : t.authModal.callbackErrorBody}
-                      </p>
-                    </div>
-                  </div>
-                  <div className="flex items-center gap-2 shrink-0 pl-6 sm:pl-0">
-                    <button
-                      type="button"
-                      onClick={() => setAuthModalOpen(true)}
-                      className="text-xs font-semibold text-[#1D4ED8] hover:underline whitespace-nowrap cursor-pointer"
-                    >
-                      {t.topbar.signIn}
-                    </button>
-                    <button
-                      type="button"
-                      onClick={clearAuthCallbackState}
-                      aria-label={t.authModal.callbackDismiss}
-                      className="text-[#92400E] hover:opacity-75 cursor-pointer"
-                    >
-                      <X className="w-4 h-4" aria-hidden="true" />
-                    </button>
-                  </div>
-                </div>
-              )}
-            </div>
-          )}
-
           {activeView === 'dashboard' && (
             <DashboardView
               criteria={criteria}
@@ -281,6 +179,7 @@ function WorkspaceShell() {
         open={authModalOpen}
         onClose={() => setAuthModalOpen(false)}
         onGoToSettings={() => handleNavigate('settings')}
+        onAuthenticated={() => handleNavigate('dashboard')}
       />
     </div>
   );

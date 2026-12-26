@@ -1,7 +1,7 @@
 export const AUTH_SYNC_CHANNEL_NAME = 'master_toolkit_auth_sync_v1';
 export const AUTH_SYNC_STORAGE_KEY = 'master_toolkit_auth_sync_event_v1';
 
-export type AuthSyncSignalType = 'email_confirmed' | 'session_changed' | 'signed_out';
+export type AuthSyncSignalType = 'session_changed' | 'signed_out';
 
 export interface AuthSyncSignal {
   type: AuthSyncSignalType;
@@ -10,7 +10,6 @@ export interface AuthSyncSignal {
 }
 
 const VALID_SIGNAL_TYPES = new Set<AuthSyncSignalType>([
-  'email_confirmed',
   'session_changed',
   'signed_out',
 ]);
@@ -81,7 +80,7 @@ export function parseAuthSyncSignal(raw: unknown): AuthSyncSignal | null {
 
 /**
  * Matches Supabase browser auth session keys (sb-<project-ref>-auth-token) while
- * ignoring PKCE code-verifier writes so signup does not trigger a spurious session sync.
+ * ignoring PKCE code-verifier writes so transient artifacts do not trigger spurious syncs.
  */
 export function isSupabaseAuthStorageKey(key: string | null | undefined): boolean {
   if (!key) return false;
@@ -97,21 +96,6 @@ export function shouldTriggerSyncForStorageEvent(eventKey: string | null): boole
   if (eventKey === null) return true;
   if (eventKey === AUTH_SYNC_STORAGE_KEY) return true;
   return isSupabaseAuthStorageKey(eventKey);
-}
-
-export function shouldPromoteToSyncedConfirmation(params: {
-  previousUserId: string | null;
-  nextUserId: string;
-  awaitingConfirmation: boolean;
-  signalType?: AuthSyncSignalType;
-}): boolean {
-  if (params.signalType === 'email_confirmed') {
-    return true;
-  }
-  if (params.awaitingConfirmation && params.previousUserId !== params.nextUserId) {
-    return true;
-  }
-  return false;
 }
 
 export interface BroadcastChannelLike {
@@ -171,12 +155,9 @@ function defaultBroadcastChannelFactory(name: string): BroadcastChannelLike | nu
 }
 
 /**
- * Coordinates same-origin cross-tab authentication session wake-ups using:
- * 1. BroadcastChannel (instant same-browser notification)
- * 2. localStorage 'storage' events (covers Supabase's own sb-*-auth-token writes and fallback key)
- * 3. window 'focus' & document 'visibilitychange' (resilient safety net for throttled background tabs)
- *
- * Incoming signals NEVER establish auth directly — callers must re-read and verify
+ * Coordinates same-origin cross-tab authentication session wake-ups using
+ * BroadcastChannel, localStorage 'storage' events, window 'focus', and 'visibilitychange'.
+ * Incoming signals NEVER establish auth directly — callers re-read and verify
  * the persisted Supabase session via the Supabase Auth client.
  */
 export function createCrossTabAuthSync(options: CrossTabAuthSyncOptions): CrossTabAuthSyncHandle {

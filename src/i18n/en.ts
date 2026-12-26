@@ -181,13 +181,12 @@ export const en = {
   authModal: {
     title: 'Sign in to Master Toolkit',
     createTitle: 'Create your account',
-    subtitle: 'Authentication is architected for Supabase Auth using email and password.',
+    subtitle: 'Register or sign in with your email and password to access your workspace.',
     modeSignIn: 'Sign in',
     modeSignUp: 'Create account',
     unconfiguredTitle: 'Supabase Auth is not configured yet',
     unconfiguredBody:
       'Add VITE_SUPABASE_URL and VITE_SUPABASE_ANON_KEY to your environment before live sign-in can complete. No mock accounts or bypassed sessions are created.',
-    fullNameLabel: 'Full name',
     emailLabel: 'Email address',
     passwordLabel: 'Password',
     submit: 'Sign in',
@@ -197,38 +196,9 @@ export const en = {
     signOut: 'Sign out',
     close: 'Close',
     validationError: 'Please enter a valid email address and a password of at least 6 characters.',
-    nameValidationError: 'Please enter your full name (at least 2 characters).',
-    checkEmailNotice:
-      'Account created. Check your inbox and click the confirmation link. Keep this tab open — it will sign you in automatically once confirmed in this browser.',
-    alreadyRegisteredNotice:
-      'If an account already exists for this email, check your inbox for a confirmation link or sign in below.',
-    unconfirmedLoginNotice:
-      'Your email address has not been confirmed yet. Check your inbox or resend the confirmation email. Keep this tab open to sign in automatically after confirming.',
-    resendButton: 'Resend confirmation email',
-    resendingButton: 'Sending...',
-    resendCooldown: 'Resend available in',
-    resendSuccess:
-      'Confirmation email sent. Please check your inbox (and spam folder) for the latest link.',
-    resendRateLimit: 'Please wait a moment before requesting another confirmation email.',
-    callbackVerifying: 'Confirming your email address...',
-    callbackSuccessTitle: 'Email confirmed',
-    callbackSuccessBody:
-      'Your account is verified and you are now signed in. You can safely return to your original tab — it updates automatically when open in this browser.',
-    callbackSyncedTitle: 'Email confirmed — signed in',
-    callbackSyncedBody:
-      'Your confirmed session was detected automatically and your dashboard is ready.',
-    callbackAlreadyConfirmedTitle: 'Email already confirmed',
-    callbackAlreadyConfirmedBody:
-      'Your email is already verified and you are signed in. You can return to your original tab or continue here.',
-    callbackExpiredTitle: 'Confirmation link expired or already used',
-    callbackExpiredBody:
-      'This email confirmation link is no longer valid. Request a new confirmation email below, or sign in if your account is already confirmed.',
-    callbackPkceTitle: 'Open link in the same browser',
-    callbackPkceBody:
-      'For security, this link must be opened in the same browser where you signed up. You can also request a new confirmation email or sign in if your account is already verified.',
-    callbackErrorTitle: 'Unable to confirm email',
-    callbackErrorBody: 'The confirmation link could not be verified. Please request a new link.',
-    callbackDismiss: 'Dismiss',
+    alreadyRegisteredError: 'An account with this email already exists. Switch to Sign in instead.',
+    serverConfirmationEnabledError:
+      'Supabase still requires email confirmation before issuing a session. Turn off "Confirm email" in Supabase Dashboard → Authentication → Providers → Email.',
     signedInAs: 'Signed in as',
   },
   phase2: {

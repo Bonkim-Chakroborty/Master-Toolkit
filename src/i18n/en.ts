@@ -199,11 +199,11 @@ export const en = {
     validationError: 'Please enter a valid email address and a password of at least 6 characters.',
     nameValidationError: 'Please enter your full name (at least 2 characters).',
     checkEmailNotice:
-      'Account created. Please check your email inbox and click the confirmation link before signing in.',
+      'Account created. Check your inbox and click the confirmation link. Keep this tab open — it will sign you in automatically once confirmed in this browser.',
     alreadyRegisteredNotice:
       'If an account already exists for this email, check your inbox for a confirmation link or sign in below.',
     unconfirmedLoginNotice:
-      'Your email address has not been confirmed yet. Please check your inbox or resend the confirmation email.',
+      'Your email address has not been confirmed yet. Check your inbox or resend the confirmation email. Keep this tab open to sign in automatically after confirming.',
     resendButton: 'Resend confirmation email',
     resendingButton: 'Sending...',
     resendCooldown: 'Resend available in',
@@ -212,10 +212,17 @@ export const en = {
     resendRateLimit: 'Please wait a moment before requesting another confirmation email.',
     callbackVerifying: 'Confirming your email address...',
     callbackSuccessTitle: 'Email confirmed',
-    callbackSuccessBody: 'Your account is verified and you are now signed in.',
+    callbackSuccessBody:
+      'Your account is verified and you are now signed in. You can safely return to your original tab — it updates automatically when open in this browser.',
+    callbackSyncedTitle: 'Email confirmed — signed in',
+    callbackSyncedBody:
+      'Your confirmed session was detected automatically and your dashboard is ready.',
+    callbackAlreadyConfirmedTitle: 'Email already confirmed',
+    callbackAlreadyConfirmedBody:
+      'Your email is already verified and you are signed in. You can return to your original tab or continue here.',
     callbackExpiredTitle: 'Confirmation link expired or already used',
     callbackExpiredBody:
-      'This email confirmation link is no longer valid. Request a new confirmation email below to finish verifying your account.',
+      'This email confirmation link is no longer valid. Request a new confirmation email below, or sign in if your account is already confirmed.',
     callbackPkceTitle: 'Open link in the same browser',
     callbackPkceBody:
       'For security, this link must be opened in the same browser where you signed up. You can also request a new confirmation email or sign in if your account is already verified.',

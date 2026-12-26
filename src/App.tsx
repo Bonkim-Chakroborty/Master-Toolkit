@@ -69,7 +69,7 @@ function WorkspaceShell() {
   }, []);
 
   useEffect(() => {
-    if (authCallbackState.state === 'success') {
+    if (authCallbackState.state === 'success' || authCallbackState.state === 'already_confirmed') {
       handleNavigate('dashboard');
     }
   }, [authCallbackState.state, handleNavigate]);
@@ -117,7 +117,8 @@ function WorkspaceShell() {
                 </div>
               )}
 
-              {authCallbackState.state === 'success' && (
+              {(authCallbackState.state === 'success' ||
+                authCallbackState.state === 'already_confirmed') && (
                 <div
                   role="status"
                   className="rounded-lg border border-[#BBF7D0] bg-[#F0FDF4] px-4 py-3 flex items-start justify-between gap-3 text-sm text-[#166534]"
@@ -125,9 +126,19 @@ function WorkspaceShell() {
                   <div className="flex items-start gap-2.5">
                     <Check className="w-4 h-4 text-[#15803D] shrink-0 mt-0.5" aria-hidden="true" />
                     <div>
-                      <p className="font-semibold">{t.authModal.callbackSuccessTitle}</p>
-                      <p className="text-xs mt-0.5">
-                        {t.authModal.callbackSuccessBody}
+                      <p className="font-semibold">
+                        {authCallbackState.state === 'already_confirmed'
+                          ? t.authModal.callbackAlreadyConfirmedTitle
+                          : authCallbackState.source === 'synced'
+                            ? t.authModal.callbackSyncedTitle
+                            : t.authModal.callbackSuccessTitle}
+                      </p>
+                      <p className="text-xs mt-0.5 leading-relaxed">
+                        {authCallbackState.state === 'already_confirmed'
+                          ? t.authModal.callbackAlreadyConfirmedBody
+                          : authCallbackState.source === 'synced'
+                            ? t.authModal.callbackSyncedBody
+                            : t.authModal.callbackSuccessBody}
                         {authCallbackState.email ? ` (${authCallbackState.email})` : ''}
                       </p>
                     </div>

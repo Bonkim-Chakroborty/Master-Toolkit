@@ -1,4 +1,4 @@
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { Check, Info, Mail, X } from 'lucide-react';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
@@ -42,9 +42,14 @@ export function AuthModal({
   const [resending, setResending] = useState(false);
   const [cooldown, setCooldown] = useState(0);
   const [submitting, setSubmitting] = useState(false);
+  const openedWhileSignedOutRef = useRef(false);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open) {
+      openedWhileSignedOutRef.current = false;
+      return;
+    }
+    openedWhileSignedOutRef.current = user === null;
     setMode(initialMode);
     setError(null);
     setNotice(null);
@@ -53,7 +58,22 @@ export function AuthModal({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
+    // Intentionally snapshot signed-out state only when the modal opens or initialMode changes.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open, initialMode, onClose]);
+
+  useEffect(() => {
+    if (open && user && openedWhileSignedOutRef.current) {
+      openedWhileSignedOutRef.current = false;
+      setFullName('');
+      setEmail('');
+      setPassword('');
+      setPendingConfirmEmail(null);
+      setError(null);
+      setNotice(null);
+      onClose();
+    }
+  }, [open, user, onClose]);
 
   useEffect(() => {
     if (cooldown <= 0) return;

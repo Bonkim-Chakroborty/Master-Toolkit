@@ -4,6 +4,7 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
@@ -19,6 +20,12 @@ import {
   resolveEmailRedirectUrl,
   type ParsedAuthCallback,
 } from '../supabase/authCallback';
+import {
+  createCrossTabAuthSync,
+  shouldPromoteToSyncedConfirmation,
+  type AuthSyncSignalType,
+  type CrossTabAuthSyncHandle,
+} from './sessionSync';
 import type {
   AuthSessionUser,
   BackendHealthStatus,
@@ -38,7 +45,8 @@ const VALID_ROLES: readonly UserRole[] = [
 export type AuthCallbackState =
   | { state: 'idle' }
   | { state: 'verifying' }
-  | { state: 'success'; email: string | null }
+  | { state: 'success'; email: string | null; source: 'callback' | 'synced' }
+  | { state: 'already_confirmed'; email: string | null }
   | {
       state: 'error';
       reason: 'expired' | 'invalid' | 'pkce_verifier_missing' | 'config';
@@ -91,6 +99,20 @@ function stripCallbackUrlParams(): void {
   }
 }
 
+async function checkExistingConfirmedEmail(): Promise<string | null> {
+  const client = getSupabaseBrowserClient();
+  if (!client) return null;
+  try {
+    const { data, error } = await client.auth.getUser();
+    if (!error && data?.user && isUserEmailConfirmed(data.user)) {
+      return data.user.email ?? null;
+    }
+  } catch {
+    // Ignore lookup failures and fall back to the original callback error
+  }
+  return null;
+}
+
 async function processAuthCallbackOnce(
   parsed: ParsedAuthCallback
 ): Promise<AuthCallbackState> {
@@ -107,12 +129,16 @@ async function processAuthCallbackOnce(
 
   const promise = (async (): Promise<AuthCallbackState> => {
     if (parsed.kind === 'error') {
-      const reason = isExpiredOrUsedAuthError(parsed.errorCode, parsed.errorDescription)
-        ? 'expired'
-        : 'invalid';
+      const isExpired = isExpiredOrUsedAuthError(parsed.errorCode, parsed.errorDescription);
+      if (isExpired) {
+        const confirmedEmail = await checkExistingConfirmedEmail();
+        if (confirmedEmail) {
+          return { state: 'already_confirmed', email: confirmedEmail };
+        }
+      }
       return {
         state: 'error',
-        reason,
+        reason: isExpired ? 'expired' : 'invalid',
         message: parsed.errorDescription || parsed.errorCode || parsed.error || 'Confirmation failed.',
       };
     }
@@ -131,16 +157,28 @@ async function processAuthCallbackOnce(
         const { data, error } = await client.auth.exchangeCodeForSession(parsed.code);
         if (error) {
           if (isPkceVerifierMissingError(error.message)) {
+            const confirmedEmail = await checkExistingConfirmedEmail();
+            if (confirmedEmail) {
+              return { state: 'already_confirmed', email: confirmedEmail };
+            }
             return {
               state: 'error',
               reason: 'pkce_verifier_missing',
               message: error.message,
             };
           }
-          const reason = isExpiredOrUsedAuthError(error.code, error.message)
-            ? 'expired'
-            : 'invalid';
-          return { state: 'error', reason, message: error.message };
+          const isExpired = isExpiredOrUsedAuthError(error.code, error.message);
+          if (isExpired) {
+            const confirmedEmail = await checkExistingConfirmedEmail();
+            if (confirmedEmail) {
+              return { state: 'already_confirmed', email: confirmedEmail };
+            }
+          }
+          return {
+            state: 'error',
+            reason: isExpired ? 'expired' : 'invalid',
+            message: error.message,
+          };
         }
         const confirmedUser = data.user ?? data.session?.user ?? null;
         if (!confirmedUser || !isUserEmailConfirmed(confirmedUser)) {
@@ -150,7 +188,7 @@ async function processAuthCallbackOnce(
             message: 'Email address is not yet confirmed.',
           };
         }
-        return { state: 'success', email: confirmedUser.email ?? null };
+        return { state: 'success', email: confirmedUser.email ?? null, source: 'callback' };
       }
 
       if (parsed.kind === 'token_hash') {
@@ -159,10 +197,18 @@ async function processAuthCallbackOnce(
           type: parsed.type,
         });
         if (error) {
-          const reason = isExpiredOrUsedAuthError(error.code, error.message)
-            ? 'expired'
-            : 'invalid';
-          return { state: 'error', reason, message: error.message };
+          const isExpired = isExpiredOrUsedAuthError(error.code, error.message);
+          if (isExpired) {
+            const confirmedEmail = await checkExistingConfirmedEmail();
+            if (confirmedEmail) {
+              return { state: 'already_confirmed', email: confirmedEmail };
+            }
+          }
+          return {
+            state: 'error',
+            reason: isExpired ? 'expired' : 'invalid',
+            message: error.message,
+          };
         }
         const confirmedUser = data.user ?? data.session?.user ?? null;
         if (!confirmedUser || !isUserEmailConfirmed(confirmedUser)) {
@@ -172,7 +218,7 @@ async function processAuthCallbackOnce(
             message: 'Email verification did not complete.',
           };
         }
-        return { state: 'success', email: confirmedUser.email ?? null };
+        return { state: 'success', email: confirmedUser.email ?? null, source: 'callback' };
       }
 
       if (parsed.kind === 'implicit_session') {
@@ -181,10 +227,18 @@ async function processAuthCallbackOnce(
           refresh_token: parsed.refreshToken,
         });
         if (error) {
-          const reason = isExpiredOrUsedAuthError(error.code, error.message)
-            ? 'expired'
-            : 'invalid';
-          return { state: 'error', reason, message: error.message };
+          const isExpired = isExpiredOrUsedAuthError(error.code, error.message);
+          if (isExpired) {
+            const confirmedEmail = await checkExistingConfirmedEmail();
+            if (confirmedEmail) {
+              return { state: 'already_confirmed', email: confirmedEmail };
+            }
+          }
+          return {
+            state: 'error',
+            reason: isExpired ? 'expired' : 'invalid',
+            message: error.message,
+          };
         }
         const confirmedUser = data.user ?? data.session?.user ?? null;
         if (!confirmedUser || !isUserEmailConfirmed(confirmedUser)) {
@@ -194,7 +248,7 @@ async function processAuthCallbackOnce(
             message: 'Email address is not yet confirmed.',
           };
         }
-        return { state: 'success', email: confirmedUser.email ?? null };
+        return { state: 'success', email: confirmedUser.email ?? null, source: 'callback' };
       }
 
       return { state: 'idle' };
@@ -224,6 +278,8 @@ interface AuthResult {
 
 interface AuthContextValue {
   user: AuthSessionUser | null;
+  authLoading: boolean;
+  awaitingEmailConfirmation: boolean;
   activeRole: UserRole;
   isPreviewMode: boolean;
   previewRole: UserRole;
@@ -250,6 +306,8 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthSessionUser | null>(null);
+  const [authLoading, setAuthLoading] = useState(true);
+  const [awaitingEmailConfirmation, setAwaitingEmailConfirmation] = useState(false);
   const [roleSource, setRoleSource] = useState<'database' | 'default_unassigned' | 'preview'>(
     'preview'
   );
@@ -260,6 +318,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [health, setHealth] = useState<BackendHealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
   const supabaseReady = isSupabaseClientConfigured();
+
+  const authSyncRef = useRef<CrossTabAuthSyncHandle | null>(null);
+  const lastSyncedUserIdRef = useRef<string | null>(null);
+  const awaitingConfirmationRef = useRef(false);
+  const syncInFlightRef = useRef(false);
+  const pendingSignalTypeRef = useRef<AuthSyncSignalType | undefined>(undefined);
+  const pendingSyncRef = useRef(false);
 
   const clearAuthCallbackState = useCallback(() => {
     setAuthCallbackState({ state: 'idle' });
@@ -342,32 +407,147 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const client = getSupabaseBrowserClient();
 
-    const bootstrap = async () => {
-      if (initialParsed.kind !== 'none') {
-        setAuthCallbackState({ state: 'verifying' });
-        const callbackOutcome = await processAuthCallbackOnce(initialParsed);
-        stripCallbackUrlParams();
-        if (!active) return;
-        setAuthCallbackState(callbackOutcome);
-      }
+    const applyClearedSession = () => {
+      lastSyncedUserIdRef.current = null;
+      setUser(null);
+      setRoleSource('preview');
+    };
 
-      if (!client) return;
-
-      const { data } = await client.auth.getUser();
+    const applyVerifiedUser = async (
+      authUser: {
+        id: string;
+        email?: string;
+        email_confirmed_at?: string | null;
+        confirmed_at?: string | null;
+        user_metadata?: Record<string, unknown>;
+      },
+      options?: { signalType?: AuthSyncSignalType; fromCallback?: boolean }
+    ) => {
+      const previousUserId = lastSyncedUserIdRef.current;
+      const hydrated = await hydrateUserRole(authUser);
       if (!active) return;
-      if (!data.user) {
-        setUser(null);
-        setRoleSource('preview');
+      if (!hydrated) {
+        applyClearedSession();
         return;
       }
-      const hydrated = await hydrateUserRole(data.user);
-      if (!active) return;
-      if (hydrated) {
-        setUser(hydrated.user);
-        setRoleSource(hydrated.source);
-      } else {
-        setUser(null);
-        setRoleSource('preview');
+
+      lastSyncedUserIdRef.current = hydrated.user.id;
+      setUser(hydrated.user);
+      setRoleSource(hydrated.source);
+
+      if (
+        !options?.fromCallback &&
+        shouldPromoteToSyncedConfirmation({
+          previousUserId,
+          nextUserId: hydrated.user.id,
+          awaitingConfirmation: awaitingConfirmationRef.current,
+          signalType: options?.signalType,
+        })
+      ) {
+        awaitingConfirmationRef.current = false;
+        setAwaitingEmailConfirmation(false);
+        setAuthCallbackState({
+          state: 'success',
+          email: hydrated.user.email || null,
+          source: 'synced',
+        });
+      } else if (awaitingConfirmationRef.current) {
+        awaitingConfirmationRef.current = false;
+        setAwaitingEmailConfirmation(false);
+      }
+    };
+
+    const syncSessionFromClient = async (signalType?: AuthSyncSignalType) => {
+      if (!client || !active) return;
+      if (syncInFlightRef.current) {
+        pendingSyncRef.current = true;
+        if (signalType === 'email_confirmed' || !pendingSignalTypeRef.current) {
+          pendingSignalTypeRef.current = signalType;
+        }
+        return;
+      }
+
+      syncInFlightRef.current = true;
+      try {
+        // First read local persisted session (cheap); only hit Auth API when state changed or confirmed signal fired.
+        const { data: sessionData } = await client.auth.getSession();
+        if (!active) return;
+        const localUser = sessionData.session?.user ?? null;
+
+        if (!localUser) {
+          if (lastSyncedUserIdRef.current !== null || signalType === 'signed_out') {
+            applyClearedSession();
+          }
+          return;
+        }
+
+        const needsServerVerify =
+          lastSyncedUserIdRef.current !== localUser.id ||
+          signalType === 'email_confirmed' ||
+          signalType === 'session_changed';
+
+        if (!needsServerVerify) {
+          return;
+        }
+
+        const { data: userData, error: userError } = await client.auth.getUser();
+        if (!active) return;
+        if (userError || !userData.user) {
+          applyClearedSession();
+          return;
+        }
+
+        await applyVerifiedUser(userData.user, { signalType });
+      } catch {
+        // Keep current state on transient offline failures during focus wake-ups
+      } finally {
+        syncInFlightRef.current = false;
+        if (pendingSyncRef.current && active) {
+          const nextSignal = pendingSignalTypeRef.current;
+          pendingSyncRef.current = false;
+          pendingSignalTypeRef.current = undefined;
+          void syncSessionFromClient(nextSignal);
+        }
+      }
+    };
+
+    const authSync = createCrossTabAuthSync({
+      onSignal: (signal) => {
+        if (!active) return;
+        void syncSessionFromClient(signal?.type);
+      },
+    });
+    authSyncRef.current = authSync;
+
+    const bootstrap = async () => {
+      let handledCallback = false;
+      try {
+        if (initialParsed.kind !== 'none') {
+          handledCallback = true;
+          setAuthCallbackState({ state: 'verifying' });
+          const callbackOutcome = await processAuthCallbackOnce(initialParsed);
+          stripCallbackUrlParams();
+          if (!active) return;
+          setAuthCallbackState(callbackOutcome);
+          if (callbackOutcome.state === 'success') {
+            // Notify any open original tab (same origin/browser) to re-read & verify the persisted session.
+            authSync.publish('email_confirmed');
+          }
+        }
+
+        if (!client) return;
+
+        const { data } = await client.auth.getUser();
+        if (!active) return;
+        if (!data.user) {
+          applyClearedSession();
+          return;
+        }
+        await applyVerifiedUser(data.user, { fromCallback: handledCallback });
+      } finally {
+        if (active) {
+          setAuthLoading(false);
+        }
       }
     };
 
@@ -376,30 +556,30 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (!client) {
       return () => {
         active = false;
+        authSync.dispose();
+        authSyncRef.current = null;
       };
     }
 
-    const { data: subscription } = client.auth.onAuthStateChange((_event, session) => {
+    const { data: subscription } = client.auth.onAuthStateChange((event, session) => {
       if (!active) return;
       if (session?.user) {
-        void hydrateUserRole(session.user).then((hydrated) => {
-          if (!active) return;
-          if (hydrated) {
-            setUser(hydrated.user);
-            setRoleSource(hydrated.source);
-          } else {
-            setUser(null);
-            setRoleSource('preview');
-          }
+        void applyVerifiedUser(session.user, {
+          signalType:
+            event === 'SIGNED_IN' && awaitingConfirmationRef.current
+              ? 'email_confirmed'
+              : undefined,
+          fromCallback: initialParsed.kind !== 'none',
         });
-      } else {
-        setUser(null);
-        setRoleSource('preview');
+      } else if (event === 'SIGNED_OUT') {
+        applyClearedSession();
       }
     });
 
     return () => {
       active = false;
+      authSync.dispose();
+      authSyncRef.current = null;
       subscription.subscription.unsubscribe();
     };
   }, [hydrateUserRole]);
@@ -422,8 +602,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           error: 'Supabase Auth environment variables are not configured yet.',
         };
       }
+      const prevAwaiting = awaitingConfirmationRef.current;
+      awaitingConfirmationRef.current = false;
       const { data, error } = await client.auth.signInWithPassword({ email, password });
       if (error) {
+        awaitingConfirmationRef.current = isEmailNotConfirmedError(error.message)
+          ? true
+          : prevAwaiting;
         return {
           ok: false,
           error: error.message,
@@ -432,12 +617,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       }
       if (data.user && !isUserEmailConfirmed(data.user)) {
         await client.auth.signOut();
+        awaitingConfirmationRef.current = true;
+        setAwaitingEmailConfirmation(true);
         return {
           ok: false,
           needsEmailConfirmation: true,
           error: 'Email not confirmed',
         };
       }
+      awaitingConfirmationRef.current = false;
+      setAwaitingEmailConfirmation(false);
+      authSyncRef.current?.publish('session_changed');
       return { ok: true };
     },
     []
@@ -482,6 +672,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         await client.auth.signOut();
       }
       const needsEmailConfirmation = !confirmedSession;
+      if (needsEmailConfirmation) {
+        awaitingConfirmationRef.current = true;
+        setAwaitingEmailConfirmation(true);
+      } else {
+        awaitingConfirmationRef.current = false;
+        setAwaitingEmailConfirmation(false);
+        authSyncRef.current?.publish('session_changed');
+      }
       return { ok: true, needsEmailConfirmation };
     },
     []
@@ -515,8 +713,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (client) {
       await client.auth.signOut();
     }
+    awaitingConfirmationRef.current = false;
+    setAwaitingEmailConfirmation(false);
+    lastSyncedUserIdRef.current = null;
     setUser(null);
     setRoleSource('preview');
+    authSyncRef.current?.publish('signed_out');
   }, []);
 
   const isPreviewMode = user === null;
@@ -530,6 +732,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
+      authLoading,
+      awaitingEmailConfirmation,
       activeRole,
       isPreviewMode,
       previewRole,
@@ -549,6 +753,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [
       user,
+      authLoading,
+      awaitingEmailConfirmation,
       activeRole,
       isPreviewMode,
       previewRole,

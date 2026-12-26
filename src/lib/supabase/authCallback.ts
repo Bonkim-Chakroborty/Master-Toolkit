@@ -105,10 +105,18 @@ export function buildEmailCallbackUrl(origin: string): string | null {
 
 /**
  * Resolves the emailRedirectTo destination for Supabase signup and resend requests.
- * Always returns the stable PRE deployment callback URL inside AI Studio (and as the
- * safe fallback), preserving local loopback callbacks only for direct localhost testing.
+ * Uses an explicitly configured non-preview public origin (e.g. VITE_PUBLIC_APP_URL on Vercel)
+ * when provided; otherwise uses local loopback on localhost or the stable PRE callback URL.
  */
-export function resolveEmailRedirectUrl(currentOrigin?: string | null): string {
+export function resolveEmailRedirectUrl(
+  currentOrigin?: string | null,
+  configuredOrigin?: string | null
+): string {
+  const configuredCallback = configuredOrigin ? buildEmailCallbackUrl(configuredOrigin) : null;
+  if (configuredCallback) {
+    return configuredCallback;
+  }
+
   const trimmed = currentOrigin?.trim() ?? '';
   if (!trimmed) {
     return STABLE_EMAIL_CALLBACK_URL;

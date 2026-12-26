@@ -78,6 +78,23 @@ test('resolveEmailRedirectUrl always uses the stable PRE URL outside local loopb
   // Direct local loopback testing stays same-origin for PKCE
   assert.equal(resolveEmailRedirectUrl('http://localhost:3000'), 'http://localhost:3000/auth/callback');
   assert.equal(resolveEmailRedirectUrl('http://127.0.0.1:3000'), 'http://127.0.0.1:3000/auth/callback');
+
+  // Optional VITE_PUBLIC_APP_URL override (e.g. Vercel deployment)
+  assert.equal(
+    resolveEmailRedirectUrl(
+      'https://ais-dev-yq5egzdqwegha6ez3vo4hk-1026565223094.asia-east1.run.app',
+      'https://master-toolkit.vercel.app'
+    ),
+    'https://master-toolkit.vercel.app/auth/callback'
+  );
+  // Preview/auth-bridge override is rejected and safely falls back to stable PRE URL
+  assert.equal(
+    resolveEmailRedirectUrl(
+      'https://ais-dev-yq5egzdqwegha6ez3vo4hk-1026565223094.asia-east1.run.app',
+      'https://aistudio.google.com/applet-auth-bridge'
+    ),
+    STABLE_EMAIL_CALLBACK_URL
+  );
 });
 
 test('parseAuthCallback detects PKCE code, token_hash, implicit session, errors, and normal URLs', () => {

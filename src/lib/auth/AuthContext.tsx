@@ -74,10 +74,11 @@ function resolveHighestRole(roles: readonly UserRole[]): UserRole {
 }
 
 function getSafeEmailRedirectUrl(): string {
+  const configuredOrigin = (import.meta.env.VITE_PUBLIC_APP_URL as string | undefined) ?? null;
   if (typeof window === 'undefined') {
-    return resolveEmailRedirectUrl(null);
+    return resolveEmailRedirectUrl(null, configuredOrigin);
   }
-  return resolveEmailRedirectUrl(window.location.origin);
+  return resolveEmailRedirectUrl(window.location.origin, configuredOrigin);
 }
 
 function stripCallbackUrlParams(): void {

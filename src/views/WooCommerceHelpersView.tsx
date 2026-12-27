@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -17,7 +17,10 @@ import {
 } from '../data/woocommerceData';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useI18n } from '../i18n/I18nContext';
-import { saveWorkspaceArtifact } from '../lib/supabase/artifacts';
+import {
+  saveWorkspaceArtifact,
+  type WorkspaceArtifactRow,
+} from '../lib/supabase/artifacts';
 import {
   formatWooProductsToCsv,
   parseWooCsvText,
@@ -25,6 +28,8 @@ import {
   type WooProductRow,
   type WooProductType,
 } from '../utils/wooCsvFormatter';
+import { copyTextToClipboard } from '../utils/clipboard';
+import { readJsonStorage, removeStorageKey, writeJsonStorage } from '../utils/storage';
 import {
   downloadCsv,
   slugifyFilename,
@@ -50,20 +55,76 @@ function emptyProduct(idx: number): WooProductRow {
   };
 }
 
-export function WooCommerceHelpersView() {
+const DRAFT_STORAGE_KEY = 'master_toolkit_woocommerce_draft_v1';
+
+interface WooDraftState {
+  catalogName: string;
+  rows: WooProductRow[];
+  checkedMig: Record<string, boolean>;
+}
+
+function isWooDraft(value: unknown): value is WooDraftState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Partial<WooDraftState>;
+  return typeof obj.catalogName === 'string' && Array.isArray(obj.rows) && obj.rows.length > 0;
+}
+
+interface WooCommerceHelpersViewProps {
+  loadedArtifact?: WorkspaceArtifactRow | null;
+  onClearLoadedArtifact?: () => void;
+}
+
+export function WooCommerceHelpersView({
+  loadedArtifact,
+  onClearLoadedArtifact,
+}: WooCommerceHelpersViewProps = {}) {
   const { t, pick, locale } = useI18n();
   const { can, user } = useAuth();
   const allowed = can('tools:web_dev');
 
+  const [initialDraft] = useState<WooDraftState>(() =>
+    readJsonStorage<WooDraftState>(
+      DRAFT_STORAGE_KEY,
+      1,
+      { catalogName: '', rows: [emptyProduct(1)], checkedMig: {} },
+      isWooDraft
+    )
+  );
   const [tab, setTab] = useState<WooTab>('csv');
-  const [catalogName, setCatalogName] = useState('');
-  const [rows, setRows] = useState<WooProductRow[]>([emptyProduct(1)]);
+  const [catalogName, setCatalogName] = useState(initialDraft.catalogName);
+  const [rows, setRows] = useState<WooProductRow[]>(
+    initialDraft.rows.length > 0 ? initialDraft.rows : [emptyProduct(1)]
+  );
   const [pasteText, setPasteText] = useState('');
+  const [pasteFeedback, setPasteFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [hookQuery, setHookQuery] = useState('');
   const [hookKind, setHookKind] = useState<'all' | 'action' | 'filter'>('all');
   const [shortcodeQuery, setShortcodeQuery] = useState('');
-  const [checkedMig, setCheckedMig] = useState<Record<string, boolean>>({});
+  const [checkedMig, setCheckedMig] = useState<Record<string, boolean>>(
+    initialDraft.checkedMig ?? {}
+  );
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [confirmResetCatalog, setConfirmResetCatalog] = useState(false);
+
+  useEffect(() => {
+    if (!loadedArtifact || loadedArtifact.artifact_type !== 'woo_catalog') return;
+    const payload = loadedArtifact.payload as Record<string, unknown> | null;
+    if (!payload || typeof payload !== 'object') return;
+    if (typeof payload.catalogName === 'string') setCatalogName(payload.catalogName);
+    if (Array.isArray(payload.rows) && payload.rows.length > 0) {
+      setRows(payload.rows as WooProductRow[]);
+    }
+    if (payload.checkedMig && typeof payload.checkedMig === 'object') {
+      setCheckedMig(payload.checkedMig as Record<string, boolean>);
+    }
+    setTab('csv');
+    onClearLoadedArtifact?.();
+  }, [loadedArtifact, onClearLoadedArtifact]);
+
+  useEffect(() => {
+    writeJsonStorage(DRAFT_STORAGE_KEY, 1, { catalogName, rows, checkedMig });
+  }, [catalogName, checkedMig, rows]);
 
   const issues = useMemo(() => validateWooProducts(rows), [rows]);
   const formattedCsv = useMemo(() => formatWooProductsToCsv(rows), [rows]);
@@ -118,17 +179,47 @@ export function WooCommerceHelpersView() {
     if (parsed.length > 0) {
       setRows(parsed);
       setPasteText('');
+      setPasteFeedback({
+        tone: 'ok',
+        text:
+          locale === 'bn'
+            ? `${parsed.length}টি প্রোডাক্ট সারি সফলভাবে ইমপোর্ট হয়েছে।`
+            : `Imported ${parsed.length} product row${parsed.length === 1 ? '' : 's'}.`,
+      });
+    } else {
+      setPasteFeedback({
+        tone: 'err',
+        text:
+          locale === 'bn'
+            ? 'সঠিক CSV হেডার (যেমন SKU, Name, Regular price) এবং অন্তত একটি ডেটা সারি দিন।'
+            : 'Include a recognized CSV header row (e.g., SKU, Name, Regular price) and at least one product row.',
+      });
     }
   };
 
   const handleCopy = async (id: string, text: string) => {
-    try {
-      await navigator.clipboard.writeText(text);
+    setCopyError(null);
+    const res = await copyTextToClipboard(text);
+    if (res.ok) {
       setCopiedId(id);
-      window.setTimeout(() => setCopiedId(null), 1800);
-    } catch {
-      // Clipboard blocked
+      window.setTimeout(() => setCopiedId((prev) => (prev === id ? null : prev)), 1800);
+    } else {
+      setCopyError(
+        locale === 'bn'
+          ? 'ক্লিপবোর্ডে কপি করা যায়নি। অনুগ্রহ করে ম্যানুয়ালি সিলেক্ট করে কপি করুন।'
+          : 'Could not copy to clipboard. Please select and copy manually.'
+      );
     }
+  };
+
+  const handleResetCatalog = () => {
+    setCatalogName('');
+    setRows([emptyProduct(1)]);
+    setCheckedMig({});
+    setPasteText('');
+    setPasteFeedback(null);
+    removeStorageKey(DRAFT_STORAGE_KEY);
+    setConfirmResetCatalog(false);
   };
 
   const migDoneCount = WOO_MIGRATION_CHECKLIST.filter((i) => checkedMig[i.id]).length;
@@ -214,14 +305,36 @@ export function WooCommerceHelpersView() {
             {t.phase2.woocommerce.subtitle}
           </p>
         </div>
-        <ExportToolbar
-          filenameBase={catalogName.trim() ? `${catalogName}-woocommerce` : 'woocommerce-catalog'}
-          buildReport={buildReport}
-          csvOverride={() => formattedCsv}
-          jsonPayload={() => ({ catalogName, rows, checkedMig })}
-          onSave={handleSave}
-        />
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <ExportToolbar
+            filenameBase={catalogName.trim() ? `${catalogName}-woocommerce` : 'woocommerce-catalog'}
+            buildReport={buildReport}
+            csvOverride={() => formattedCsv}
+            jsonPayload={() => ({ catalogName, rows, checkedMig })}
+            onSave={handleSave}
+          />
+          {confirmResetCatalog ? (
+            <div className="flex items-center gap-1.5">
+              <Button variant="danger" size="sm" onClick={handleResetCatalog}>
+                {locale === 'bn' ? 'রিসেট নিশ্চিত' : 'Confirm reset'}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setConfirmResetCatalog(false)}>
+                {locale === 'bn' ? 'বাতিল' : 'Cancel'}
+              </Button>
+            </div>
+          ) : (
+            <Button variant="secondary" size="sm" onClick={() => setConfirmResetCatalog(true)}>
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.phase2.common.clear}</span>
+            </Button>
+          )}
+        </div>
       </header>
+      {copyError && (
+        <p role="alert" className="text-xs text-[#B91C1C]">
+          {copyError}
+        </p>
+      )}
 
       {/* Tabs */}
       <div role="tablist" className="flex flex-wrap gap-1 border-b border-[#E2E8F0]">
@@ -266,19 +379,38 @@ export function WooCommerceHelpersView() {
               <label htmlFor="woo-paste" className="block text-xs font-medium text-[#334155] mb-1.5">
                 {t.phase2.woocommerce.csvPasteLabel}
               </label>
-              <div className="flex gap-2">
-                <input
+              <div className="flex flex-col sm:flex-row sm:items-end gap-2">
+                <textarea
                   id="woo-paste"
-                  type="text"
+                  rows={3}
                   value={pasteText}
-                  onChange={(e) => setPasteText(e.target.value)}
+                  onChange={(e) => {
+                    setPasteText(e.target.value);
+                    if (pasteFeedback) setPasteFeedback(null);
+                  }}
                   placeholder={t.phase2.woocommerce.csvPastePlaceholder}
-                  className="flex-1 h-9 px-3 text-sm bg-white border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#1D4ED8]"
+                  className="flex-1 min-h-[76px] px-3 py-2 text-xs font-mono leading-relaxed bg-white border border-[#E2E8F0] rounded-lg focus:outline-none focus:border-[#1D4ED8] resize-y"
                 />
-                <Button variant="secondary" size="sm" onClick={handleParsePaste} disabled={!pasteText.trim()}>
+                <Button
+                  variant="secondary"
+                  size="sm"
+                  onClick={handleParsePaste}
+                  disabled={!pasteText.trim()}
+                  className="shrink-0"
+                >
                   {t.phase2.woocommerce.csvParseButton}
                 </Button>
               </div>
+              {pasteFeedback && (
+                <p
+                  role={pasteFeedback.tone === 'err' ? 'alert' : 'status'}
+                  className={`mt-1.5 text-xs ${
+                    pasteFeedback.tone === 'ok' ? 'text-[#15803D]' : 'text-[#B91C1C]'
+                  }`}
+                >
+                  {pasteFeedback.text}
+                </p>
+              )}
             </div>
           </div>
 

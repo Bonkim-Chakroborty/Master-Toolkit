@@ -1,6 +1,6 @@
-import { hasPermission } from '../config/roles';
-import type { UserRole } from '../types/auth';
-import type { ToolDescriptor, ToolFilterCriteria } from '../types/tools';
+import { hasPermission, meetsMinimumRole } from '../config/roles.ts';
+import type { UserRole } from '../types/auth.ts';
+import type { ToolDescriptor, ToolFilterCriteria } from '../types/tools.ts';
 
 export interface ToolAccessResult {
   tool: ToolDescriptor;
@@ -8,7 +8,10 @@ export interface ToolAccessResult {
 }
 
 export function canRoleAccessTool(role: UserRole, tool: ToolDescriptor): boolean {
-  return hasPermission(role, tool.requiredPermission);
+  return (
+    hasPermission(role, tool.requiredPermission) &&
+    meetsMinimumRole(role, tool.minimumRole)
+  );
 }
 
 export function filterTools(

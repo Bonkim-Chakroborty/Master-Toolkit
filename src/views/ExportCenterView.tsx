@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
   Download,
+  ExternalLink,
   FileCode2,
   FileSpreadsheet,
   FileText,
@@ -11,6 +12,7 @@ import {
   Pencil,
   Plus,
   RefreshCw,
+  Search,
   Trash2,
   X,
 } from 'lucide-react';
@@ -50,13 +52,14 @@ interface ReportSectionDraft {
 
 interface ExportCenterViewProps {
   onOpenAuthModal: () => void;
+  onOpenArtifact?: (artifact: WorkspaceArtifactRow) => void;
 }
 
 function makeSectionId(): string {
   return `sec-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
 }
 
-export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
+export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCenterViewProps) {
   const { t, locale } = useI18n();
   const { user, activeRole, can } = useAuth();
   const allowed = can('tools:marketing') || can('tools:web_dev');
@@ -64,6 +67,7 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
   const [tab, setTab] = useState<ExportTab>('saved');
   const [artifacts, setArtifacts] = useState<WorkspaceArtifactRow[]>([]);
   const [typeFilter, setTypeFilter] = useState<ArtifactFilter>('all');
+  const [artifactSearch, setArtifactSearch] = useState('');
   const [loading, setLoading] = useState(false);
   const [loadState, setLoadState] = useState<
     'idle' | 'unauthenticated' | 'no_workspace' | 'migration_missing' | 'error'
@@ -201,8 +205,50 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
     return { ok: false, hint: saveRes.errorMessage || t.phase2.common.exportError };
   }, [clientName, executiveSummary, loadArtifacts, locale, preparedBy, reportTitle, sections, t, user]);
 
-  const visibleArtifacts =
-    typeFilter === 'all' ? artifacts : artifacts.filter((a) => a.artifact_type === typeFilter);
+  const openClientReportInBuilder = (row: WorkspaceArtifactRow) => {
+    const payload = row.payload as Record<string, unknown> | null;
+    setReportTitle(row.title);
+    setClientName(typeof payload?.clientName === 'string' ? payload.clientName : '');
+    setPreparedBy(typeof payload?.preparedBy === 'string' ? payload.preparedBy : '');
+    setExecutiveSummary(
+      typeof payload?.executiveSummary === 'string' ? payload.executiveSummary : ''
+    );
+    if (Array.isArray(payload?.sections) && payload.sections.length > 0) {
+      setSections(
+        payload.sections.map((s) => {
+          const sec = s as Record<string, unknown>;
+          return {
+            id: makeSectionId(),
+            heading: typeof sec?.heading === 'string' ? sec.heading : '',
+            content:
+              typeof sec?.content === 'string'
+                ? sec.content
+                : typeof sec?.body === 'string'
+                  ? sec.body
+                  : '',
+          };
+        })
+      );
+    } else {
+      setSections([{ id: makeSectionId(), heading: '', content: '' }]);
+    }
+    setTab('builder');
+  };
+
+  const handleOpenArtifact = (row: WorkspaceArtifactRow) => {
+    if (row.artifact_type === 'client_report') {
+      openClientReportInBuilder(row);
+      return;
+    }
+    onOpenArtifact?.(row);
+  };
+
+  const visibleArtifacts = artifacts.filter((a) => {
+    if (typeFilter !== 'all' && a.artifact_type !== typeFilter) return false;
+    const q = artifactSearch.trim().toLowerCase();
+    if (!q) return true;
+    return `${a.title} ${a.tool_slug} ${a.artifact_type}`.toLowerCase().includes(q);
+  });
 
   if (!allowed) {
     return (
@@ -230,7 +276,7 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
             {t.phase2.common.restrictedBody}
           </p>
           <p className="text-xs font-mono text-[#64748B] mt-3">
-            Active role: {activeRole}
+            {t.phase2.exports.activeRoleLabel} {activeRole}
           </p>
         </section>
       </div>
@@ -300,7 +346,7 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
               <button
                 type="button"
                 onClick={() => setActionError(null)}
-                aria-label="Dismiss error"
+                aria-label={t.phase2.exports.dismissError}
                 className="text-[#991B1B] hover:opacity-75 cursor-pointer"
               >
                 <X className="w-4 h-4" aria-hidden="true" />
@@ -323,7 +369,7 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
 
           {loadState === 'migration_missing' && (
             <div className="rounded-xl border border-[#FDE68A] bg-[#FFFBEB] p-5 text-sm text-[#92400E]">
-              <p className="font-semibold">Migration 002 pending</p>
+              <p className="font-semibold">{t.phase2.exports.migrationPendingShort}</p>
               <p className="mt-1">{t.phase2.common.saveMigrationHint}</p>
             </div>
           )}
@@ -341,32 +387,48 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
           )}
 
           {artifacts.length > 0 && (
-            <div className="flex flex-wrap items-center gap-2">
-              {(['all', 'ai_copy', 'seo_audit', 'woo_catalog', 'client_report'] as const).map(
-                (key) => {
-                  const active = typeFilter === key;
-                  const label =
-                    key === 'all'
-                      ? locale === 'bn'
-                        ? 'সব ধরন'
-                        : 'All types'
-                      : t.phase2.exports.typeLabels[key];
-                  return (
-                    <button
-                      key={key}
-                      type="button"
-                      onClick={() => setTypeFilter(key)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
-                        active
-                          ? 'bg-[#0F172A] text-white border-[#0F172A]'
-                          : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
-                      }`}
-                    >
-                      {label}
-                    </button>
-                  );
-                }
-              )}
+            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                {(['all', 'ai_copy', 'seo_audit', 'woo_catalog', 'client_report'] as const).map(
+                  (key) => {
+                    const active = typeFilter === key;
+                    const label =
+                      key === 'all'
+                        ? locale === 'bn'
+                          ? 'সব ধরন'
+                          : 'All types'
+                        : t.phase2.exports.typeLabels[key];
+                    return (
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() => setTypeFilter(key)}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-medium border transition-colors cursor-pointer ${
+                          active
+                            ? 'bg-[#0F172A] text-white border-[#0F172A]'
+                            : 'bg-white text-[#475569] border-[#E2E8F0] hover:border-[#CBD5E1]'
+                        }`}
+                      >
+                        {label}
+                      </button>
+                    );
+                  }
+                )}
+              </div>
+              <div className="relative w-full sm:w-64">
+                <Search
+                  className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2"
+                  aria-hidden="true"
+                />
+                <input
+                  type="text"
+                  value={artifactSearch}
+                  onChange={(e) => setArtifactSearch(e.target.value)}
+                  placeholder={t.phase2.exports.searchArtifactsPlaceholder}
+                  aria-label={t.phase2.exports.searchArtifactsPlaceholder}
+                  className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-[#CBD5E1] bg-white text-[#0F172A]"
+                />
+              </div>
             </div>
           )}
 
@@ -450,6 +512,16 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 shrink-0">
+                      {(row.artifact_type === 'client_report' || Boolean(onOpenArtifact)) && (
+                        <Button
+                          variant="secondary"
+                          size="sm"
+                          onClick={() => handleOpenArtifact(row)}
+                        >
+                          <ExternalLink className="w-3.5 h-3.5" aria-hidden="true" />
+                          <span>{t.phase2.exports.openInEditor}</span>
+                        </Button>
+                      )}
                       <Button
                         variant="secondary"
                         size="sm"
@@ -480,7 +552,7 @@ export function ExportCenterView({ onOpenAuthModal }: ExportCenterViewProps) {
                         onClick={() => void downloadDocx(baseName, report)}
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" />
-                        <span>DOCX</span>
+                        <span>{t.phase2.exports.docxLabel}</span>
                       </Button>
                       <Button
                         variant="secondary"

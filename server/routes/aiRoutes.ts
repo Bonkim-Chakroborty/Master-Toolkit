@@ -5,7 +5,16 @@ import { aiUserRateLimiter } from '../lib/rateLimit.ts';
 import { generateMarketingCopy, getAiStatus } from '../lib/aiAdapter.ts';
 
 const aiGenerateSchema = z.object({
-  mode: z.enum(['hooks', 'facebook_ads', 'ctas', 'reels_story', 'visual_prompts']),
+  mode: z.enum([
+    'hooks',
+    'facebook_ads',
+    'ctas',
+    'reels_story',
+    'visual_prompts',
+    'seo_keywords',
+    'seo_brief',
+    'email_sequence',
+  ]),
   product: z.string().trim().min(3, 'Product/offer must be at least 3 characters.').max(300),
   audience: z.string().trim().min(3, 'Target audience must be at least 3 characters.').max(250),
   tone: z.enum(['professional', 'energetic', 'empathetic', 'urgent']).default('professional'),

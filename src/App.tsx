@@ -2,7 +2,14 @@ import { useCallback, useEffect, useState } from 'react';
 import { I18nProvider, useI18n } from './i18n/I18nContext';
 import { AuthProvider, useAuth } from './lib/auth/AuthContext';
 import { useWorkspacePreferences } from './lib/useWorkspacePreferences';
+import type { WorkspaceArtifactRow } from './lib/supabase/artifacts';
 import { canRoleAccessTool } from './utils/toolFilters';
+import {
+  buildHashForView,
+  isAuthRecoveryHash,
+  parseViewFromHash,
+} from './utils/routing';
+import { recordRecentTool } from './utils/storage';
 import type { WorkspaceViewId } from './types/navigation';
 import type { ToolDescriptor, ToolFilterCriteria } from './types/tools';
 import { Sidebar } from './components/layout/Sidebar';
@@ -21,6 +28,9 @@ import { WooCommerceHelpersView } from './views/WooCommerceHelpersView';
 import { ExportCenterView } from './views/ExportCenterView';
 import { JsonFormatterWorkbench } from './views/tools/JsonFormatterWorkbench';
 import { BreakpointLabWorkbench } from './views/tools/BreakpointLabWorkbench';
+import { ApiRegistryView } from './views/tools/ApiRegistryView';
+import { SeoBriefView } from './views/tools/SeoBriefView';
+import { ShortcutHandbookView } from './views/tools/ShortcutHandbookView';
 import { UtmBuilderWorkbench } from './views/tools/UtmBuilderWorkbench';
 import { RoasCalculatorWorkbench } from './views/tools/RoasCalculatorWorkbench';
 import { TypingLabWorkbench } from './views/tools/TypingLabWorkbench';
@@ -41,9 +51,24 @@ const INITIAL_FILTERS: ToolFilterCriteria = {
   onlyPinned: false,
 };
 
+const NON_TOOL_VIEWS = new Set<WorkspaceViewId>([
+  'dashboard',
+  'web_dev',
+  'marketing',
+  'training',
+  'roles',
+  'roadmap',
+  'settings',
+]);
+
+function readInitialView(): WorkspaceViewId {
+  if (typeof window === 'undefined') return 'dashboard';
+  return parseViewFromHash(window.location.hash) ?? 'dashboard';
+}
+
 function WorkspaceShell() {
   const { t } = useI18n();
-  const { activeRole } = useAuth();
+  const { activeRole, isRecoveryMode } = useAuth();
   const {
     pinnedToolIds,
     togglePin,
@@ -53,16 +78,48 @@ function WorkspaceShell() {
     setDensity,
   } = useWorkspacePreferences();
 
-  const [activeView, setActiveView] = useState<WorkspaceViewId>('dashboard');
+  const [activeView, setActiveView] = useState<WorkspaceViewId>(readInitialView);
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
   const [selectedTool, setSelectedTool] = useState<ToolDescriptor | null>(null);
   const [criteria, setCriteria] = useState<ToolFilterCriteria>(INITIAL_FILTERS);
+  const [loadedArtifact, setLoadedArtifact] = useState<WorkspaceArtifactRow | null>(null);
 
   const resetFilters = useCallback(() => {
     setCriteria(INITIAL_FILTERS);
   }, []);
+
+  useEffect(() => {
+    if (isRecoveryMode) {
+      setAuthModalOpen(true);
+    }
+  }, [isRecoveryMode]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onHashChange = () => {
+      if (isAuthRecoveryHash(window.location.hash)) {
+        setAuthModalOpen(true);
+        return;
+      }
+      const next = parseViewFromHash(window.location.hash);
+      if (next) {
+        setActiveView(next);
+        if (!NON_TOOL_VIEWS.has(next)) {
+          recordRecentTool(next);
+        }
+      }
+    };
+    window.addEventListener('hashchange', onHashChange);
+    return () => window.removeEventListener('hashchange', onHashChange);
+  }, []);
+
+  useEffect(() => {
+    if (!NON_TOOL_VIEWS.has(activeView)) {
+      recordRecentTool(activeView);
+    }
+  }, [activeView]);
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
@@ -77,7 +134,34 @@ function WorkspaceShell() {
 
   const handleNavigate = useCallback((view: WorkspaceViewId) => {
     setActiveView(view);
+    if (!NON_TOOL_VIEWS.has(view)) {
+      recordRecentTool(view);
+    }
+    if (typeof window !== 'undefined') {
+      const nextHash = buildHashForView(view);
+      if (window.location.hash !== nextHash && !isAuthRecoveryHash(window.location.hash)) {
+        window.location.hash = nextHash;
+      }
+    }
     window.scrollTo({ top: 0, behavior: 'auto' });
+  }, []);
+
+  const handleOpenArtifact = useCallback(
+    (artifact: WorkspaceArtifactRow) => {
+      setLoadedArtifact(artifact);
+      if (artifact.artifact_type === 'seo_audit') {
+        handleNavigate('seo_audit');
+      } else if (artifact.artifact_type === 'woo_catalog') {
+        handleNavigate('woocommerce');
+      } else if (artifact.artifact_type === 'ai_copy') {
+        handleNavigate('ai_copy');
+      }
+    },
+    [handleNavigate]
+  );
+
+  const handleClearLoadedArtifact = useCallback(() => {
+    setLoadedArtifact(null);
   }, []);
 
   const handleSelectTool = useCallback(
@@ -126,15 +210,36 @@ function WorkspaceShell() {
           )}
 
           {activeView === 'ai_copy' && (
-            <AiStoryAdStudioView onOpenAuthModal={() => setAuthModalOpen(true)} />
+            <AiStoryAdStudioView
+              onOpenAuthModal={() => setAuthModalOpen(true)}
+              loadedArtifact={loadedArtifact}
+              onClearLoadedArtifact={handleClearLoadedArtifact}
+            />
           )}
 
-          {activeView === 'seo_audit' && <SeoAuditView />}
+          {activeView === 'seo_audit' && (
+            <SeoAuditView
+              loadedArtifact={loadedArtifact}
+              onClearLoadedArtifact={handleClearLoadedArtifact}
+            />
+          )}
 
-          {activeView === 'woocommerce' && <WooCommerceHelpersView />}
+          {activeView === 'seo_brief' && (
+            <SeoBriefView onOpenAuthModal={() => setAuthModalOpen(true)} />
+          )}
+
+          {activeView === 'woocommerce' && (
+            <WooCommerceHelpersView
+              loadedArtifact={loadedArtifact}
+              onClearLoadedArtifact={handleClearLoadedArtifact}
+            />
+          )}
 
           {activeView === 'exports' && (
-            <ExportCenterView onOpenAuthModal={() => setAuthModalOpen(true)} />
+            <ExportCenterView
+              onOpenAuthModal={() => setAuthModalOpen(true)}
+              onOpenArtifact={handleOpenArtifact}
+            />
           )}
 
           {(activeView === 'web_dev' ||
@@ -164,11 +269,15 @@ function WorkspaceShell() {
 
           {activeView === 'json_formatter' && <JsonFormatterWorkbench />}
           {activeView === 'breakpoint_lab' && <BreakpointLabWorkbench />}
+          {activeView === 'api_registry' && <ApiRegistryView />}
+          {activeView === 'shortcut_handbook' && <ShortcutHandbookView />}
           {activeView === 'utm_builder' && <UtmBuilderWorkbench />}
           {activeView === 'roas_calc' && <RoasCalculatorWorkbench />}
           {activeView === 'typing_lab' && <TypingLabWorkbench />}
           {activeView === 'formula_studio' && <FormulaStudioWorkbench />}
-          {activeView === 'email_sequence' && <EmailSequenceWorkbench />}
+          {activeView === 'email_sequence' && (
+            <EmailSequenceWorkbench onOpenAuthModal={() => setAuthModalOpen(true)} />
+          )}
           {activeView === 'quiz_builder' && <QuizRubricWorkbench />}
           {activeView === 'web_vitals' && (
             <ChecklistWorkbench
@@ -181,6 +290,8 @@ function WorkspaceShell() {
               accentColor="#1D4ED8"
               items={WEB_VITALS_CHECKLIST}
               filenameBase="web-vitals-launch-audit"
+              storageKey="master_toolkit_web_vitals_v1"
+              toolSlug="launch-web-vitals-audit"
               minRole="admin_trainer"
             />
           )}
@@ -195,6 +306,9 @@ function WorkspaceShell() {
               accentColor="#4338CA"
               items={FUNDAMENTALS_SYLLABUS_CHECKLIST}
               filenameBase="computer-fundamentals-syllabus"
+              storageKey="master_toolkit_fundamentals_syllabus_v1"
+              toolSlug="computer-fundamentals-syllabus"
+              showTrainerSignOff
               minRole="student_viewer"
             />
           )}

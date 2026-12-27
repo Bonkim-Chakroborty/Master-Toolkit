@@ -1,3 +1,4 @@
+import { SEO_AUDIT_CHECKLIST } from '../data/auditChecklists';
 import type { ReportSection, StructuredReport } from './exportEngine';
 
 export interface JsonProcessResult {
@@ -155,22 +156,29 @@ export function calculateCssClamp(input: {
   const interceptRem = minRem - slope * minVpRem;
   const vwPart = slope * 100;
 
-  const fmt = (n: number) => Number(n.toFixed(4)).toString();
-  const sign = interceptRem >= 0 ? '+' : '-';
-  const preferred = `${fmt(Math.abs(interceptRem))}rem ${sign} ${fmt(vwPart)}vw`.replace(
-    /^([0-9.]+rem)\s\+\s/,
-    '$1 + '
-  );
+  const fmt = (n: number) => {
+    const rounded = Number(n.toFixed(4));
+    return (Object.is(rounded, -0) ? 0 : rounded).toString();
+  };
+  const interceptRounded = Number(interceptRem.toFixed(4));
+  const cleanIntercept = Object.is(interceptRounded, -0) ? 0 : interceptRounded;
+  const vwRounded = Number(vwPart.toFixed(4));
+  const cleanVw = Object.is(vwRounded, -0) ? 0 : vwRounded;
+
+  const interceptPart =
+    cleanIntercept < 0 ? `-${fmt(Math.abs(cleanIntercept))}rem` : `${fmt(cleanIntercept)}rem`;
+  const vwSign = cleanVw < 0 ? '-' : '+';
+  const preferred = `${interceptPart} ${vwSign} ${fmt(Math.abs(cleanVw))}vw`;
   const lower = Math.min(minRem, maxRem);
   const upper = Math.max(minRem, maxRem);
-  const cssValue = `clamp(${fmt(lower)}rem, ${interceptRem < 0 ? '-' : ''}${preferred}, ${fmt(upper)}rem)`;
+  const cssValue = `clamp(${fmt(lower)}rem, ${preferred}, ${fmt(upper)}rem)`;
 
   return {
     ok: true,
     cssValue,
     declaration: `${property}: ${cssValue};`,
     slope: Number(slope.toFixed(4)),
-    interceptRem: Number(interceptRem.toFixed(4)),
+    interceptRem: cleanIntercept,
   };
 }
 
@@ -447,24 +455,89 @@ export function artifactRowToStructuredReport(row: {
 
   if (row.artifact_type === 'seo_audit') {
     const sections: ReportSection[] = [];
-    const metaFields = ['pageUrl', 'metaTitle', 'metaDescription', 'canonicalUrl', 'robots']
-      .filter((k) => typeof payload[k] === 'string' && String(payload[k]).trim())
-      .map((k) => [k, String(payload[k])]);
+    const isRecord = (v: unknown): v is Record<string, unknown> =>
+      Boolean(v) && typeof v === 'object' && !Array.isArray(v);
+    const metaSource = isRecord(payload.meta) ? payload.meta : payload;
+
+    const metaLabels: ReadonlyArray<[string, string]> = [
+      ['pageUrl', 'Page URL'],
+      ['metaTitle', 'Meta Title'],
+      ['metaDescription', 'Meta Description'],
+      ['ogTitle', 'OG Title'],
+      ['ogDescription', 'OG Description'],
+      ['ogImageUrl', 'OG Image URL'],
+      ['canonicalUrl', 'Canonical URL'],
+      ['robots', 'Robots'],
+    ];
+    const metaFields = metaLabels
+      .filter(([k]) => typeof metaSource[k] === 'string' && String(metaSource[k]).trim())
+      .map(([k, label]) => [label, String(metaSource[k]).trim()]);
     if (metaFields.length > 0) {
       sections.push({
-        heading: 'Meta & URL Details',
+        heading: row.locale === 'bn' ? 'মেটা ও URL তথ্য' : 'Meta & URL Details',
         table: { headers: ['Field', 'Value'], rows: metaFields },
       });
     }
-    if (typeof payload.overallScore === 'number') {
+
+    const scoreSummaryRows: string[][] = [];
+    let executiveSummary: string | undefined =
+      typeof payload.notes === 'string' && payload.notes.trim() ? payload.notes.trim() : undefined;
+
+    if (isRecord(payload.scores)) {
+      const scoreLabels: ReadonlyArray<[string, string]> = [
+        ['overall', row.locale === 'bn' ? 'সামগ্রিক স্কোর' : 'Overall Score'],
+        ['page_audit', row.locale === 'bn' ? 'পেজ অডিট' : 'Page Audit'],
+        ['cro', row.locale === 'bn' ? 'CRO চেকলিস্ট' : 'CRO Checklist'],
+        ['technical', row.locale === 'bn' ? 'টেকনিক্যাল এসইও' : 'Technical SEO'],
+      ];
+      for (const [key, label] of scoreLabels) {
+        const entry = payload.scores[key];
+        if (isRecord(entry) && typeof entry.scorePercent === 'number') {
+          const detail =
+            typeof entry.passedCount === 'number' && typeof entry.applicableCount === 'number'
+              ? `${entry.passedCount}/${entry.applicableCount} passed${
+                  typeof entry.needsFixCount === 'number' ? `, ${entry.needsFixCount} needs fix` : ''
+                }`
+              : '';
+          scoreSummaryRows.push([label, `${entry.scorePercent}%`, detail]);
+        }
+      }
+      const overall = payload.scores.overall;
+      if (!executiveSummary && isRecord(overall) && typeof overall.scorePercent === 'number') {
+        const counts =
+          typeof overall.passedCount === 'number' && typeof overall.applicableCount === 'number'
+            ? ` (${overall.passedCount}/${overall.applicableCount} passed${
+                typeof overall.needsFixCount === 'number'
+                  ? `, ${overall.needsFixCount} needs fix`
+                  : ''
+              })`
+            : '';
+        executiveSummary =
+          row.locale === 'bn'
+            ? `সামগ্রিক স্কোর: ${overall.scorePercent}%${counts}`
+            : `Overall score: ${overall.scorePercent}%${counts}`;
+      }
+    }
+
+    if (scoreSummaryRows.length > 0) {
       sections.push({
-        heading: 'Readiness Score',
+        heading: row.locale === 'bn' ? 'অডিট স্কোর সারসংক্ষেপ' : 'Readiness Score Summary',
+        table: { headers: ['Category', 'Score', 'Details'], rows: scoreSummaryRows },
+      });
+    } else if (typeof payload.overallScore === 'number') {
+      sections.push({
+        heading: row.locale === 'bn' ? 'রেডিনেস স্কোর' : 'Readiness Score',
         body: `Overall score: ${payload.overallScore}%`,
       });
+      if (!executiveSummary) {
+        executiveSummary = `Overall score: ${payload.overallScore}%`;
+      }
     }
+
+    // Legacy array checklist format
     if (Array.isArray(payload.checklist)) {
       const rows = payload.checklist
-        .filter((item): item is Record<string, unknown> => Boolean(item) && typeof item === 'object')
+        .filter((item): item is Record<string, unknown> => isRecord(item))
         .map((item) => [
           String(item.label ?? item.id ?? 'Item'),
           String(item.status ?? ''),
@@ -472,26 +545,101 @@ export function artifactRowToStructuredReport(row: {
         ]);
       if (rows.length > 0) {
         sections.push({
-          heading: 'Audit Checklist',
+          heading: row.locale === 'bn' ? 'অডিট চেকলিস্ট' : 'Audit Checklist',
           table: { headers: ['Item', 'Status', 'Notes'], rows },
         });
       }
+    } else if (isRecord(payload.statuses) || isRecord(payload.notes)) {
+      // Current SeoAuditView shape: statuses: Record<id, status>, notes: Record<id, string>
+      const statusMap = isRecord(payload.statuses) ? payload.statuses : {};
+      const notesMap = isRecord(payload.notes) ? payload.notes : {};
+      const statusLabels: Record<string, string> =
+        row.locale === 'bn'
+          ? { pass: 'পাস', needs_fix: 'সংশোধন প্রয়োজন', pending: 'অপেক্ষমাণ', na: 'প্রযোজ্য নয়' }
+          : { pass: 'Pass', needs_fix: 'Needs Fix', pending: 'Pending', na: 'N/A' };
+
+      const knownIds = new Set(SEO_AUDIT_CHECKLIST.map((item) => item.id));
+      const groupMeta: ReadonlyArray<{
+        id: 'page_audit' | 'cro' | 'technical';
+        heading: string;
+      }> = [
+        {
+          id: 'page_audit',
+          heading: row.locale === 'bn' ? 'পেজ অডিট চেকলিস্ট' : 'Page Audit Checklist',
+        },
+        {
+          id: 'cro',
+          heading: row.locale === 'bn' ? 'CRO চেকলিস্ট' : 'CRO Checklist',
+        },
+        {
+          id: 'technical',
+          heading: row.locale === 'bn' ? 'টেকনিক্যাল এসইও চেকলিস্ট' : 'Technical SEO Checklist',
+        },
+      ];
+
+      const hasAnySavedEntry =
+        Object.keys(statusMap).length > 0 ||
+        Object.values(notesMap).some((v) => typeof v === 'string' && v.trim().length > 0);
+
+      if (hasAnySavedEntry) {
+        for (const group of groupMeta) {
+          const items = SEO_AUDIT_CHECKLIST.filter((item) => item.group === group.id);
+          const rows = items.map((item) => {
+            const rawStatus = typeof statusMap[item.id] === 'string' ? String(statusMap[item.id]) : 'pending';
+            const rawNote = typeof notesMap[item.id] === 'string' ? String(notesMap[item.id]).trim() : '';
+            return [item.title[row.locale], statusLabels[rawStatus] ?? rawStatus, rawNote];
+          });
+          if (rows.length > 0) {
+            sections.push({
+              heading: group.heading,
+              table: { headers: ['Check', 'Status', 'Notes'], rows },
+            });
+          }
+        }
+
+        const customIds = Array.from(
+          new Set([...Object.keys(statusMap), ...Object.keys(notesMap)])
+        ).filter((id) => !knownIds.has(id));
+        if (customIds.length > 0) {
+          sections.push({
+            heading: row.locale === 'bn' ? 'অতিরিক্ত চেক আইটেম' : 'Additional Checklist Items',
+            table: {
+              headers: ['Check', 'Status', 'Notes'],
+              rows: customIds.map((id) => {
+                const rawStatus = typeof statusMap[id] === 'string' ? String(statusMap[id]) : 'pending';
+                const rawNote = typeof notesMap[id] === 'string' ? String(notesMap[id]).trim() : '';
+                return [id, statusLabels[rawStatus] ?? rawStatus, rawNote];
+              }),
+            },
+          });
+        }
+      }
     }
+
     if (sections.length === 0) {
+      const scalarRows = Object.entries(payload)
+        .filter(([, v]) => typeof v === 'string' || typeof v === 'number' || typeof v === 'boolean')
+        .map(([k, v]) => [k, String(v)]);
       sections.push({
-        heading: 'SEO Audit',
+        heading: row.locale === 'bn' ? 'এসইও অডিট' : 'SEO Audit',
         table: {
           headers: ['Field', 'Value'],
-          rows: Object.entries(payload).map(([k, v]) => [k, typeof v === 'string' ? v : JSON.stringify(v)]),
+          rows:
+            scalarRows.length > 0
+              ? scalarRows
+              : [[row.locale === 'bn' ? 'অবস্থা' : 'Status', row.locale === 'bn' ? 'কোনো চেকলিস্ট ডেটা সংরক্ষিত নেই' : 'No audit items recorded']],
         },
       });
     }
     return {
       title: row.title,
-      clientName: typeof payload.clientName === 'string' ? payload.clientName : undefined,
+      clientName:
+        typeof payload.clientName === 'string' && payload.clientName.trim()
+          ? payload.clientName.trim()
+          : undefined,
       generatedAt,
       locale: row.locale,
-      executiveSummary: typeof payload.notes === 'string' ? payload.notes : undefined,
+      executiveSummary,
       sections,
     };
   }

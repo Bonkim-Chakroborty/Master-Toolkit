@@ -5,7 +5,10 @@ export type AiCopyMode =
   | 'facebook_ads'
   | 'ctas'
   | 'reels_story'
-  | 'visual_prompts';
+  | 'visual_prompts'
+  | 'seo_keywords'
+  | 'seo_brief'
+  | 'email_sequence';
 
 export type AiTone = 'professional' | 'energetic' | 'empathetic' | 'urgent';
 
@@ -23,6 +26,7 @@ export interface AiStatusPayload {
   configured: boolean;
   provider: 'gemini';
   model: string;
+  modes: AiCopyMode[];
 }
 
 export interface AiAdapterError {
@@ -64,11 +68,23 @@ function getGeminiClient(): GoogleGenAI | null {
   return cachedClient;
 }
 
+export const SUPPORTED_AI_MODES: readonly AiCopyMode[] = [
+  'hooks',
+  'facebook_ads',
+  'ctas',
+  'reels_story',
+  'visual_prompts',
+  'seo_keywords',
+  'seo_brief',
+  'email_sequence',
+];
+
 export function getAiStatus(): AiStatusPayload {
   return {
     configured: getConfiguredApiKey().length > 0,
     provider: 'gemini',
     model: getConfiguredModel(),
+    modes: [...SUPPORTED_AI_MODES],
   };
 }
 
@@ -188,6 +204,70 @@ function buildSchemaForMode(mode: AiCopyMode): Record<string, unknown> {
         },
         required: ['summary', 'items'],
       };
+    case 'seo_keywords':
+      return {
+        type: 'object',
+        properties: {
+          summary: { type: 'string' },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                keyword: { type: 'string' },
+                cluster: { type: 'string' },
+                intent: { type: 'string' },
+                contentAngle: { type: 'string' },
+              },
+              required: ['keyword', 'cluster', 'intent', 'contentAngle'],
+            },
+          },
+        },
+        required: ['summary', 'items'],
+      };
+    case 'seo_brief':
+      return {
+        type: 'object',
+        properties: {
+          summary: { type: 'string' },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                headingLevel: { type: 'string' },
+                heading: { type: 'string' },
+                keyPoints: { type: 'string' },
+                targetKeyword: { type: 'string' },
+              },
+              required: ['headingLevel', 'heading', 'keyPoints', 'targetKeyword'],
+            },
+          },
+        },
+        required: ['summary', 'items'],
+      };
+    case 'email_sequence':
+      return {
+        type: 'object',
+        properties: {
+          summary: { type: 'string' },
+          items: {
+            type: 'array',
+            items: {
+              type: 'object',
+              properties: {
+                dayOffset: { type: 'integer' },
+                stage: { type: 'string' },
+                subject: { type: 'string' },
+                previewText: { type: 'string' },
+                goal: { type: 'string' },
+              },
+              required: ['dayOffset', 'stage', 'subject', 'previewText', 'goal'],
+            },
+          },
+        },
+        required: ['summary', 'items'],
+      };
   }
 }
 
@@ -203,6 +283,12 @@ function buildModeTaskInstructions(mode: AiCopyMode, count: number): string {
       return `Generate a cohesive vertical Reels/Shorts story script broken into exactly ${count} sequential beats (from 0-3s hook through proof/value to closing CTA). Provide natural spoken voiceover and concise onScreenText.`;
     case 'visual_prompts':
       return `Generate a shot-by-shot visual production prompt sequence with exactly ${count} sequential shots suitable for vertical short-form video. Specify framing, cameraMotion, rich visualPrompt (subject, environment, lighting, composition), and audioCue.`;
+    case 'seo_keywords':
+      return `Generate exactly ${count} qualitative keyword research ideas grouped by topic cluster and search intent (Informational, Commercial, Transactional, or Navigational). IMPORTANT: Do NOT invent or mention numeric search volumes, keyword difficulty scores, CPCs, or ranking guarantees.`;
+    case 'seo_brief':
+      return `Generate a structured SEO content brief outline with exactly ${count} sequential sections using headingLevel (H1, H2, or H3), clear heading, actionable keyPoints to cover, and natural targetKeyword placement. Do NOT invent fake statistics or search volumes.`;
+    case 'email_sequence':
+      return `Generate an email sequence plan with exactly ${count} ordered steps starting at dayOffset 0. Include stage (e.g., Welcome, Education, Proof, Offer, Follow-up), concise subject (under 55 characters, no spammy ALL CAPS), previewText (under 90 characters), and single clear goal.`;
   }
 }
 

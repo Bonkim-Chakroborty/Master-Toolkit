@@ -5,6 +5,7 @@ import { ROLE_DEFINITIONS } from '../../config/roles';
 import { useI18n } from '../../i18n/I18nContext';
 import type { WorkspaceViewId } from '../../types/navigation';
 import type { ToolDescriptor } from '../../types/tools';
+import { API_ENDPOINT_REGISTRY } from '../../config/apiRegistry';
 import { Button } from '../ui/Button';
 import { ToolIcon } from './ToolIcon';
 
@@ -162,26 +163,16 @@ export function ToolDrawer({
               <h3 className="text-xs font-semibold text-[#64748B] tracking-wide mb-2.5">
                 {t.drawer.apiReferenceTitle}
               </h3>
-              <div className="border border-[#E2E8F0] rounded-lg divide-y divide-[#F1F5F9] font-mono text-xs">
-                {[
-                  { method: 'GET', route: '/api/health' },
-                  { method: 'GET', route: '/api/supabase/verify' },
-                  { method: 'GET', route: '/api/tools?q=&category=&phase=&role=' },
-                  { method: 'GET', route: '/api/roles' },
-                  { method: 'GET', route: '/api/roadmap' },
-                  { method: 'GET', route: '/api/migrations/phase1' },
-                  { method: 'GET', route: '/api/migrations/phase2' },
-                  { method: 'GET', route: '/api/ai/status' },
-                  { method: 'POST', route: '/api/ai/generate' },
-                ].map((endpoint) => (
+              <div className="border border-[#E2E8F0] rounded-lg divide-y divide-[#F1F5F9] font-mono text-xs max-h-64 overflow-y-auto">
+                {API_ENDPOINT_REGISTRY.map((endpoint) => (
                   <div
-                    key={endpoint.route}
-                    className="flex items-center gap-3 px-3 py-2.5"
+                    key={endpoint.id}
+                    className="flex items-center gap-3 px-3 py-2"
                   >
-                    <span className="font-semibold text-[#1D4ED8] w-10 shrink-0">
+                    <span className="font-semibold text-[#1D4ED8] w-12 shrink-0">
                       {endpoint.method}
                     </span>
-                    <span className="text-[#0F172A] truncate">{endpoint.route}</span>
+                    <span className="text-[#0F172A] truncate">{endpoint.path}</span>
                   </div>
                 ))}
               </div>

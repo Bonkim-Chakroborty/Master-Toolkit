@@ -69,10 +69,10 @@ export const APPROVED_ROADMAP: readonly RoadmapPhase[] = [
       {
         id: 'p1-env',
         title: {
-          en: 'Live Supabase PostgreSQL & Auth connected, verified, and RLS-hardened',
-          bn: 'লাইভ Supabase PostgreSQL ও Auth সংযুক্ত, যাচাইকৃত ও RLS-সুরক্ষিত',
+          en: 'Supabase PostgreSQL & Auth live verification (requires environment variables)',
+          bn: 'Supabase PostgreSQL ও Auth লাইভ যাচাই (এনভায়রনমেন্ট ভেরিয়েবল প্রয়োজন)',
         },
-        status: 'completed',
+        status: 'in_progress',
       },
     ],
   },
@@ -89,34 +89,34 @@ export const APPROVED_ROADMAP: readonly RoadmapPhase[] = [
       {
         id: 'p2-ai',
         title: {
-          en: 'AI Story & Ad Copy Generator (hooks, FB ads, CTAs, Reels scripts, visual prompts)',
-          bn: 'এআই স্টোরি ও অ্যাড কপি জেনারেটর (হুক, ফেসবুক অ্যাড, CTA, স্ক্রিপ্ট, ভিজ্যুয়াল প্রম্পট)',
+          en: 'AI Story & Ad Copy Generator (8 modes including SEO & email sequences via server-side Gemini)',
+          bn: 'এআই স্টোরি ও অ্যাড কপি জেনারেটর (এসইও ও ইমেইল সিকোয়েন্সসহ ৮টি মোড)',
         },
-        status: 'in_progress',
+        status: 'completed',
       },
       {
         id: 'p2-seo',
         title: {
-          en: 'Page Audit & SEO Helpers (Meta/OG preview, CRO & Technical SEO checklists)',
-          bn: 'পেজ অডিট ও এসইও হেল্পার (মেটা/ওজি প্রিভিউ, CRO ও টেকনিক্যাল এসইও চেকলিস্ট)',
+          en: 'Page Audit, SEO Brief & Keyword Planner (Meta/OG preview, intent clustering, checklists)',
+          bn: 'পেজ অডিট, এসইও ব্রিফ ও কিওয়ার্ড প্ল্যানার (মেটা/ওজি প্রিভিউ, ইন্টেন্ট ক্লাস্টার, চেকলিস্ট)',
         },
-        status: 'in_progress',
+        status: 'completed',
       },
       {
         id: 'p2-woo',
         title: {
-          en: 'WooCommerce Helpers (Product CSV formatter, hooks, shortcodes, migration checklist)',
-          bn: 'WooCommerce হেল্পার (প্রোডাক্ট CSV, হুক, শর্টকোড, মাইগ্রেশন চেকলিস্ট)',
+          en: 'WooCommerce Helpers (multiline CSV formatter, hooks, shortcodes, migration checklist)',
+          bn: 'WooCommerce হেল্পার (মাল্টিলাইন CSV, হুক, শর্টকোড, মাইগ্রেশন চেকলিস্ট)',
         },
-        status: 'in_progress',
+        status: 'completed',
       },
       {
         id: 'p2-export',
         title: {
-          en: 'Export Engine (CSV, JSON, TXT, DOCX & Client Audit Reports)',
-          bn: 'এক্সপোর্ট ইঞ্জিন (CSV, JSON, TXT, DOCX ও ক্লায়েন্ট অডিট রিপোর্ট)',
+          en: 'Export Engine (multi-column CSV, JSON, TXT, DOCX & artifact reopening)',
+          bn: 'এক্সপোর্ট ইঞ্জিন (মাল্টি-কলাম CSV, JSON, TXT, DOCX ও আর্টিফ্যাক্ট পুনরায় খোলা)',
         },
-        status: 'in_progress',
+        status: 'completed',
       },
     ],
   },
@@ -125,32 +125,32 @@ export const APPROVED_ROADMAP: readonly RoadmapPhase[] = [
     weekRange: { en: 'Week 5–6', bn: 'সপ্তাহ ৫–৬' },
     title: { en: 'Phase 3 — Training, Analytics & Production Launch', bn: 'ধাপ ৩ — ট্রেনিং, অ্যানালিটিক্স ও লঞ্চ' },
     summary: {
-      en: 'Complete remaining modules, connect saved team records & audit logs, run end-to-end security review, and deploy production build.',
-      bn: 'অবশিষ্ট মডিউল সম্পন্ন করা, টিম রেকর্ড ও অডিট লগ সংযোগ, নিরাপত্তা পর্যালোচনা এবং প্রোডাকশন ডিপ্লয়মেন্ট।',
+      en: 'All 17 interactive tool workbenches implemented. Remaining live steps require Supabase env vars, GEMINI_API_KEY, and production deployment.',
+      bn: '১৭টি ইন্টারঅ্যাক্টিভ টুল ওয়ার্কবেঞ্চ সম্পন্ন। অবশিষ্ট লাইভ ধাপগুলোর জন্য Supabase, GEMINI_API_KEY ও প্রোডাকশন ডিপ্লয়মেন্ট প্রয়োজন।',
     },
-    status: 'scheduled',
+    status: 'active',
     milestones: [
       {
         id: 'p3-tools',
         title: {
-          en: 'Web Vitals Audit, Email Sequence Planner, ROAS Calculator & Quiz Builder',
-          bn: 'ওয়েব ভাইটালস অডিট, ইমেইল প্ল্যানার, ROAS ক্যালকুলেটর ও কুইজ বিল্ডার',
+          en: 'Web Vitals Audit, Email Sequence Planner, ROAS Calculator, Syllabus & Quiz Builder',
+          bn: 'ওয়েব ভাইটালস অডিট, ইমেইল প্ল্যানার, ROAS ক্যালকুলেটর, সিলেবাস ও কুইজ বিল্ডার',
         },
-        status: 'scheduled',
+        status: 'completed',
       },
       {
         id: 'p3-audit',
         title: {
-          en: 'Live Supabase Auth sessions, role invitations, and workspace audit trail',
-          bn: 'লাইভ Supabase Auth সেশন, সদস্য আমন্ত্রণ ও অডিট ট্রেইল',
+          en: 'Live Supabase Auth sessions, role provisioning SQL, and workspace audit trail verification',
+          bn: 'লাইভ Supabase Auth সেশন, রোল প্রোভিশনিং SQL ও অডিট ট্রেইল যাচাই',
         },
-        status: 'scheduled',
+        status: 'in_progress',
       },
       {
         id: 'p3-qa',
         title: {
-          en: 'Accessibility verification, RLS audit, and production rollout',
-          bn: 'অ্যাক্সেসিবিলিটি যাচাই, RLS অডিট ও প্রোডাকশন রিলিজ',
+          en: 'Production environment secrets, GitHub sync, and Vercel deployment verification',
+          bn: 'প্রোডাকশন এনভায়রনমেন্ট সিক্রেট, GitHub সিঙ্ক ও Vercel ডিপ্লয়মেন্ট যাচাই',
         },
         status: 'scheduled',
       },

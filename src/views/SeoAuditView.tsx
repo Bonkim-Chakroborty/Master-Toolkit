@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -14,7 +14,10 @@ import {
 } from '../data/auditChecklists';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useI18n } from '../i18n/I18nContext';
-import { saveWorkspaceArtifact } from '../lib/supabase/artifacts';
+import {
+  saveWorkspaceArtifact,
+  type WorkspaceArtifactRow,
+} from '../lib/supabase/artifacts';
 import {
   assessLength,
   buildMetaHtmlSnippet,
@@ -23,6 +26,8 @@ import {
   validateHttpUrl,
   type MetaPreviewInput,
 } from '../utils/seoHelpers';
+import { copyTextToClipboard } from '../utils/clipboard';
+import { readJsonStorage, removeStorageKey, writeJsonStorage } from '../utils/storage';
 import type { StructuredReport } from '../utils/exportEngine';
 import { Button } from '../components/ui/Button';
 import { ExportToolbar } from '../components/export/ExportToolbar';
@@ -40,18 +45,77 @@ const INITIAL_META: MetaPreviewInput = {
   robots: 'index, follow',
 };
 
-export function SeoAuditView() {
+const DRAFT_STORAGE_KEY = 'master_toolkit_seo_audit_draft_v1';
+
+interface SeoDraftState {
+  clientName: string;
+  meta: MetaPreviewInput;
+  statuses: Record<string, AuditItemStatus>;
+  notes: Record<string, string>;
+}
+
+const INITIAL_DRAFT: SeoDraftState = {
+  clientName: '',
+  meta: INITIAL_META,
+  statuses: {},
+  notes: {},
+};
+
+function isSeoDraft(value: unknown): value is SeoDraftState {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
+  const obj = value as Partial<SeoDraftState>;
+  return typeof obj.clientName === 'string' && Boolean(obj.meta) && typeof obj.meta === 'object';
+}
+
+interface SeoAuditViewProps {
+  loadedArtifact?: WorkspaceArtifactRow | null;
+  onClearLoadedArtifact?: () => void;
+}
+
+export function SeoAuditView({ loadedArtifact, onClearLoadedArtifact }: SeoAuditViewProps = {}) {
   const { t, pick, locale } = useI18n();
   const { can, user } = useAuth();
   const allowed = can('tools:web_dev') || can('tools:marketing');
 
+  const [initialDraft] = useState<SeoDraftState>(() =>
+    readJsonStorage<SeoDraftState>(DRAFT_STORAGE_KEY, 1, INITIAL_DRAFT, isSeoDraft)
+  );
   const [tab, setTab] = useState<SeoTab>('preview');
-  const [clientName, setClientName] = useState('');
-  const [meta, setMeta] = useState<MetaPreviewInput>(INITIAL_META);
-  const [statuses, setStatuses] = useState<Record<string, AuditItemStatus>>({});
-  const [notes, setNotes] = useState<Record<string, string>>({});
+  const [clientName, setClientName] = useState(initialDraft.clientName);
+  const [meta, setMeta] = useState<MetaPreviewInput>({
+    ...INITIAL_META,
+    ...initialDraft.meta,
+  });
+  const [statuses, setStatuses] = useState<Record<string, AuditItemStatus>>(
+    initialDraft.statuses ?? {}
+  );
+  const [notes, setNotes] = useState<Record<string, string>>(initialDraft.notes ?? {});
   const [includeMeta, setIncludeMeta] = useState(true);
   const [copiedHtml, setCopiedHtml] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [confirmClearDraft, setConfirmClearDraft] = useState(false);
+
+  useEffect(() => {
+    if (!loadedArtifact || loadedArtifact.artifact_type !== 'seo_audit') return;
+    const payload = loadedArtifact.payload as Record<string, unknown> | null;
+    if (!payload || typeof payload !== 'object') return;
+    if (typeof payload.clientName === 'string') setClientName(payload.clientName);
+    if (payload.meta && typeof payload.meta === 'object') {
+      setMeta({ ...INITIAL_META, ...(payload.meta as Partial<MetaPreviewInput>) });
+    }
+    if (payload.statuses && typeof payload.statuses === 'object') {
+      setStatuses(payload.statuses as Record<string, AuditItemStatus>);
+    }
+    if (payload.notes && typeof payload.notes === 'object') {
+      setNotes(payload.notes as Record<string, string>);
+    }
+    setTab('preview');
+    onClearLoadedArtifact?.();
+  }, [loadedArtifact, onClearLoadedArtifact]);
+
+  useEffect(() => {
+    writeJsonStorage(DRAFT_STORAGE_KEY, 1, { clientName, meta, statuses, notes });
+  }, [clientName, meta, notes, statuses]);
 
   const pageItems = useMemo(
     () => SEO_AUDIT_CHECKLIST.filter((i) => i.group === 'page_audit'),
@@ -114,13 +178,27 @@ export function SeoAuditView() {
   };
 
   const copySnippet = async () => {
-    try {
-      await navigator.clipboard.writeText(htmlSnippet);
+    setCopyError(null);
+    const res = await copyTextToClipboard(htmlSnippet);
+    if (res.ok) {
       setCopiedHtml(true);
       window.setTimeout(() => setCopiedHtml(false), 2000);
-    } catch {
-      // Clipboard blocked in restricted context
+    } else {
+      setCopyError(
+        locale === 'bn'
+          ? 'HTML স্নিপেট কপি করা যায়নি। ম্যানুয়ালি সিলেক্ট করে কপি করুন।'
+          : 'Could not copy HTML snippet. Please select and copy manually.'
+      );
     }
+  };
+
+  const clearDraft = () => {
+    setClientName('');
+    setMeta(INITIAL_META);
+    setStatuses({});
+    setNotes({});
+    removeStorageKey(DRAFT_STORAGE_KEY);
+    setConfirmClearDraft(false);
   };
 
   const buildReport = (): StructuredReport => {
@@ -259,6 +337,21 @@ export function SeoAuditView() {
               {scores.overall.scorePercent}%
             </p>
           </div>
+          {confirmClearDraft ? (
+            <div className="flex items-center gap-1.5">
+              <Button variant="danger" size="sm" onClick={clearDraft}>
+                {locale === 'bn' ? 'রিসেট নিশ্চিত' : 'Confirm'}
+              </Button>
+              <Button variant="ghost" size="sm" onClick={() => setConfirmClearDraft(false)}>
+                {locale === 'bn' ? 'বাতিল' : 'Cancel'}
+              </Button>
+            </div>
+          ) : (
+            <Button variant="secondary" size="sm" onClick={() => setConfirmClearDraft(true)}>
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{t.phase2.common.clear}</span>
+            </Button>
+          )}
         </div>
       </header>
 
@@ -514,6 +607,11 @@ export function SeoAuditView() {
               <pre className="p-3 bg-[#0F172A] text-[#E2E8F0] rounded-lg text-xs font-mono overflow-x-auto leading-relaxed">
                 <code>{htmlSnippet}</code>
               </pre>
+              {copyError && (
+                <p role="alert" className="text-xs text-[#B91C1C] mt-2">
+                  {copyError}
+                </p>
+              )}
             </section>
           </div>
         </div>

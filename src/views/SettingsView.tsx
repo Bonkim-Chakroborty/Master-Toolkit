@@ -7,11 +7,27 @@ import {
   KeyRound,
   RefreshCw,
   ShieldCheck,
+  Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useI18n } from '../i18n/I18nContext';
+import { copyTextToClipboard } from '../utils/clipboard';
 import type { DisplayDensity } from '../lib/useWorkspacePreferences';
 import { Button } from '../components/ui/Button';
+
+interface AiStatusData {
+  configured: boolean;
+  provider: string;
+  model: string;
+  modes?: string[];
+}
+
+type MigrationTabKey =
+  | 'phase1'
+  | 'phase2'
+  | 'phase3'
+  | 'owner_proposal'
+  | 'proposal_005';
 
 interface VerifyTableEntry {
   name: string;
@@ -41,11 +57,13 @@ interface SettingsViewProps {
 export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
   const { locale, setLocale, t } = useI18n();
   const { health } = useAuth();
-  const [migrationTab, setMigrationTab] = useState<'phase1' | 'phase2'>('phase1');
+  const [migrationTab, setMigrationTab] = useState<MigrationTabKey>('phase1');
   const [sql, setSql] = useState<string>('');
   const [sqlFilename, setSqlFilename] = useState<string>('001_phase1_foundation.sql');
   const [sqlError, setSqlError] = useState<string | null>(null);
   const [copied, setCopied] = useState(false);
+  const [copyError, setCopyError] = useState<string | null>(null);
+  const [aiStatus, setAiStatus] = useState<AiStatusData | null>(null);
 
   const [verifying, setVerifying] = useState(false);
   const [verifyResult, setVerifyResult] = useState<VerifyResponse | null>(null);
@@ -53,7 +71,32 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
 
   useEffect(() => {
     let active = true;
-    const endpoint = migrationTab === 'phase1' ? '/api/migrations/phase1' : '/api/migrations/phase2';
+    fetch('/api/ai/status', { cache: 'no-store' })
+      .then(async (res) => {
+        if (!res.ok) return null;
+        return (await res.json()) as AiStatusData;
+      })
+      .then((data) => {
+        if (active) setAiStatus(data);
+      })
+      .catch(() => {
+        if (active) setAiStatus(null);
+      });
+    return () => {
+      active = false;
+    };
+  }, []);
+
+  useEffect(() => {
+    let active = true;
+    const endpointMap: Record<MigrationTabKey, string> = {
+      phase1: '/api/migrations/phase1',
+      phase2: '/api/migrations/phase2',
+      phase3: '/api/migrations/phase3',
+      owner_proposal: '/api/migrations/owner-proposal',
+      proposal_005: '/api/migrations/trainer-directory-proposal',
+    };
+    const endpoint = endpointMap[migrationTab];
     setSql('');
     fetch(endpoint)
       .then(async (res) => {
@@ -89,12 +132,13 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
 
   const handleCopySql = async () => {
     if (!sql) return;
-    try {
-      await navigator.clipboard.writeText(sql);
+    setCopyError(null);
+    const res = await copyTextToClipboard(sql);
+    if (res.ok) {
       setCopied(true);
-      setTimeout(() => setCopied(false), 2000);
-    } catch {
-      // Clipboard may be restricted in some sandboxes
+      window.setTimeout(() => setCopied(false), 2000);
+    } else {
+      setCopyError(t.settings.copyFailed);
     }
   };
 
@@ -323,7 +367,9 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
                     verifyResult.anonDiffersFromService ? 'text-[#15803D]' : 'text-[#B91C1C]'
                   }`}
                 >
-                  {verifyResult.anonDiffersFromService ? 'OK' : 'Warning'}
+                  {verifyResult.anonDiffersFromService
+                    ? t.settings.statusOk
+                    : t.settings.statusWarning}
                 </p>
               </div>
             </div>
@@ -406,6 +452,55 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
         </div>
       </section>
 
+      {/* AI / Gemini Readiness */}
+      <section className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
+        <div className="p-5 sm:p-6 border-b border-[#F1F5F9] flex items-center justify-between gap-4">
+          <div className="flex items-center gap-2">
+            <Sparkles className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+            <h2 className="text-base font-semibold text-[#0F172A]">
+              {t.settings.aiHeading}
+            </h2>
+          </div>
+          <span
+            className={`text-xs font-medium whitespace-nowrap ${
+              aiStatus?.configured ? 'text-[#15803D]' : 'text-[#B45309]'
+            }`}
+          >
+            {aiStatus?.configured ? t.settings.statusConnected : t.settings.statusPending}
+          </span>
+        </div>
+        <div className="p-5 sm:p-6 grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+          <div>
+            <p className="text-[#64748B]">{t.settings.aiStatusLabel}</p>
+            <p className="font-mono font-medium text-[#0F172A] mt-1">
+              {aiStatus?.provider ?? 'gemini'} ·{' '}
+              {aiStatus?.configured ? t.settings.statusOk : t.settings.statusPending}
+            </p>
+          </div>
+          <div>
+            <p className="text-[#64748B]">{t.settings.aiModelLabel}</p>
+            <p className="font-mono font-medium text-[#0F172A] mt-1">
+              {aiStatus?.model ?? '—'}
+            </p>
+          </div>
+          {aiStatus?.modes && aiStatus.modes.length > 0 && (
+            <div className="sm:col-span-2">
+              <p className="text-[#64748B] mb-1.5">{t.settings.aiModesLabel}</p>
+              <div className="flex flex-wrap gap-1.5">
+                {aiStatus.modes.map((m) => (
+                  <span
+                    key={m}
+                    className="px-2 py-0.5 rounded bg-[#F1F5F9] font-mono text-[11px] text-[#334155]"
+                  >
+                    {m}
+                  </span>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      </section>
+
       {/* SQL Migration Preview */}
       <section className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
         <div className="p-5 sm:p-6 border-b border-[#F1F5F9] flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -416,42 +511,62 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
             <p className="text-xs text-[#64748B] leading-relaxed">
               {t.settings.migrationDesc}
             </p>
-            <div className="inline-flex items-center p-1 bg-[#F1F5F9] rounded-lg border border-[#E2E8F0]">
-              {(['phase1', 'phase2'] as const).map((tabKey) => (
-                <button
-                  key={tabKey}
-                  type="button"
-                  onClick={() => setMigrationTab(tabKey)}
-                  className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${
-                    migrationTab === tabKey
-                      ? 'bg-white text-[#0F172A]'
-                      : 'text-[#64748B] hover:text-[#0F172A]'
-                  }`}
-                >
-                  {tabKey === 'phase1'
-                    ? t.settings.migrationPhase1Tab
-                    : t.settings.migrationPhase2Tab}
-                </button>
-              ))}
+            <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg border border-[#E2E8F0]">
+              {(
+                ['phase1', 'phase2', 'phase3', 'owner_proposal', 'proposal_005'] as const
+              ).map((tabKey) => {
+                const labels: Record<MigrationTabKey, string> = {
+                  phase1: t.settings.migrationPhase1Tab,
+                  phase2: t.settings.migrationPhase2Tab,
+                  phase3: t.settings.migrationPhase3Tab,
+                  owner_proposal: t.settings.migrationOwnerProposalTab,
+                  proposal_005: t.settings.migrationProposal005Tab,
+                };
+                return (
+                  <button
+                    key={tabKey}
+                    type="button"
+                    onClick={() => setMigrationTab(tabKey)}
+                    className={`px-3 py-1 text-xs font-medium rounded-md cursor-pointer transition-colors ${
+                      migrationTab === tabKey
+                        ? 'bg-white text-[#0F172A]'
+                        : 'text-[#64748B] hover:text-[#0F172A]'
+                    }`}
+                  >
+                    {labels[tabKey]}
+                  </button>
+                );
+              })}
             </div>
             <p className="font-mono text-xs text-[#475569]">
-              supabase/migrations/{sqlFilename}
+              supabase/
+              {migrationTab === 'owner_proposal' || migrationTab === 'proposal_005'
+                ? 'proposals'
+                : 'migrations'}
+              /{sqlFilename}
             </p>
           </div>
 
-          <Button
-            variant="secondary"
-            size="sm"
-            onClick={handleCopySql}
-            disabled={!sql}
-          >
-            {copied ? (
-              <Check className="w-3.5 h-3.5 text-[#15803D]" aria-hidden="true" />
-            ) : (
-              <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+          <div className="flex flex-col items-start sm:items-end gap-1.5 shrink-0">
+            <Button
+              variant="secondary"
+              size="sm"
+              onClick={() => void handleCopySql()}
+              disabled={!sql}
+            >
+              {copied ? (
+                <Check className="w-3.5 h-3.5 text-[#15803D]" aria-hidden="true" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" aria-hidden="true" />
+              )}
+              <span>{copied ? t.settings.copiedSql : t.settings.copySql}</span>
+            </Button>
+            {copyError && (
+              <p role="alert" className="text-[11px] text-[#B91C1C]">
+                {copyError}
+              </p>
             )}
-            <span>{copied ? t.settings.copiedSql : t.settings.copySql}</span>
-          </Button>
+          </div>
         </div>
 
         <div className="p-4 bg-[#0F172A] text-[#E2E8F0] overflow-x-auto max-h-96 overflow-y-auto">

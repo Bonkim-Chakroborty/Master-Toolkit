@@ -145,15 +145,17 @@ export function formatWooProductsToCsv(rows: readonly WooProductRow[]): string {
   return [headerLine, ...dataLines].join('\r\n');
 }
 
-function splitCsvLine(line: string): string[] {
-  const fields: string[] = [];
+function parseCsvRecords(text: string): string[][] {
+  const records: string[][] = [];
+  let row: string[] = [];
   let current = '';
   let inQuotes = false;
 
-  for (let i = 0; i < line.length; i += 1) {
-    const ch = line[i];
+  const clean = text.replace(/^\uFEFF/, '');
+  for (let i = 0; i < clean.length; i += 1) {
+    const ch = clean[i];
     if (inQuotes) {
-      if (ch === '"' && line[i + 1] === '"') {
+      if (ch === '"' && clean[i + 1] === '"') {
         current += '"';
         i += 1;
       } else if (ch === '"') {
@@ -164,26 +166,34 @@ function splitCsvLine(line: string): string[] {
     } else if (ch === '"') {
       inQuotes = true;
     } else if (ch === ',') {
-      fields.push(current);
+      row.push(current);
       current = '';
+    } else if (ch === '\r' || ch === '\n') {
+      if (ch === '\r' && clean[i + 1] === '\n') i += 1;
+      row.push(current);
+      current = '';
+      if (row.some((cell) => cell.trim().length > 0)) {
+        records.push(row);
+      }
+      row = [];
     } else {
       current += ch;
     }
   }
-  fields.push(current);
-  return fields;
+
+  row.push(current);
+  if (row.some((cell) => cell.trim().length > 0)) {
+    records.push(row);
+  }
+
+  return records;
 }
 
 export function parseWooCsvText(text: string): WooProductRow[] {
-  const cleanLines = text
-    .replace(/^\uFEFF/, '')
-    .split(/\r?\n/)
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0);
+  const records = parseCsvRecords(text);
+  if (records.length < 2) return [];
 
-  if (cleanLines.length < 2) return [];
-
-  const headers = splitCsvLine(cleanLines[0]).map((h) => h.trim().toLowerCase());
+  const headers = records[0].map((h) => h.trim().toLowerCase());
   const indexOf = (...aliases: string[]) =>
     headers.findIndex((h) => aliases.includes(h));
 
@@ -197,28 +207,44 @@ export function parseWooCsvText(text: string): WooProductRow[] {
   const idxPub = indexOf('published');
   const idxDesc = indexOf('short description', 'short_description', 'description');
 
-  return cleanLines.slice(1).map((line, i) => {
-    const cols = splitCsvLine(line);
-    const get = (idx: number) => (idx >= 0 ? (cols[idx] ?? '').trim() : '');
-    const rawType = get(idxType).toLowerCase();
-    const type: WooProductType =
-      rawType === 'variable' || rawType === 'virtual' || rawType === 'downloadable'
-        ? rawType
-        : 'simple';
-    const rawPub = get(idxPub);
-    const published: '1' | '0' = rawPub === '0' || rawPub.toLowerCase() === 'false' ? '0' : '1';
+  const hasRecognizedHeader = [
+    idxSku,
+    idxName,
+    idxType,
+    idxReg,
+    idxSale,
+    idxCat,
+    idxStock,
+    idxPub,
+    idxDesc,
+  ].some((idx) => idx >= 0);
 
-    return {
-      id: `imported-${Date.now()}-${i}`,
-      sku: get(idxSku),
-      name: get(idxName),
-      type,
-      regularPrice: get(idxReg),
-      salePrice: get(idxSale),
-      categories: get(idxCat),
-      stock: get(idxStock),
-      published,
-      shortDescription: get(idxDesc),
-    };
-  });
+  if (!hasRecognizedHeader) return [];
+
+  return records
+    .slice(1)
+    .filter((cols) => cols.some((cell) => cell.trim().length > 0))
+    .map((cols, i) => {
+      const get = (idx: number) => (idx >= 0 ? (cols[idx] ?? '').trim() : '');
+      const rawType = get(idxType).toLowerCase();
+      const type: WooProductType =
+        rawType === 'variable' || rawType === 'virtual' || rawType === 'downloadable'
+          ? rawType
+          : 'simple';
+      const rawPub = get(idxPub);
+      const published: '1' | '0' = rawPub === '0' || rawPub.toLowerCase() === 'false' ? '0' : '1';
+
+      return {
+        id: `imported-${Date.now()}-${i}`,
+        sku: get(idxSku),
+        name: get(idxName),
+        type,
+        regularPrice: get(idxReg),
+        salePrice: get(idxSale),
+        categories: get(idxCat),
+        stock: get(idxStock),
+        published,
+        shortDescription: get(idxDesc),
+      };
+    });
 }

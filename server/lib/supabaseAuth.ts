@@ -1,6 +1,13 @@
 import type { Request, Response, NextFunction } from 'express';
-import { createClient } from '@supabase/supabase-js';
+import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { inspectSupabaseUrl } from '../../src/lib/supabase/url.ts';
+import {
+  readRequestedAccountType,
+  resolveAuthoritativeRole,
+  type AuthoritativeRoleResolution,
+  type PublicAccountType,
+  type WorkspaceMembershipRecord,
+} from '../../src/utils/rolePolicy.ts';
 import type { UserRole } from '../../src/types/auth.ts';
 
 export const ALLOWED_AI_ROLES: readonly UserRole[] = [
@@ -14,7 +21,14 @@ export interface VerifiedWorkspaceUser {
   email: string | null;
   workspaceId: string;
   role: UserRole;
-  memberships: Array<{ workspaceId: string; role: UserRole }>;
+  memberships: WorkspaceMembershipRecord[];
+}
+
+export interface VerifiedAuthenticatedSession extends AuthoritativeRoleResolution {
+  userId: string;
+  email: string | null;
+  fullName: string | null;
+  requestedAccountType: PublicAccountType | null;
 }
 
 declare global {
@@ -22,6 +36,7 @@ declare global {
   namespace Express {
     interface Request {
       workspaceUser?: VerifiedWorkspaceUser;
+      supabaseUserClient?: SupabaseClient;
     }
   }
 }
@@ -37,7 +52,7 @@ function getSupabasePublicEnv() {
   return { url: urlInfo.normalizedUrl ?? '', isValidUrl: urlInfo.isValid, anonKey };
 }
 
-function extractBearerToken(req: Request): string | null {
+export function extractBearerToken(req: Request): string | null {
   const header = req.headers.authorization;
   if (!header || typeof header !== 'string') return null;
   const match = /^Bearer\s+(.+)$/i.exec(header.trim());
@@ -46,20 +61,95 @@ function extractBearerToken(req: Request): string | null {
   return token.length > 20 ? token : null;
 }
 
-const ROLE_PRIORITY: Record<UserRole, number> = {
-  super_admin: 4,
-  admin_trainer: 3,
-  team_member: 2,
-  student_viewer: 1,
-};
+function createUserScopedClient(url: string, anonKey: string, token: string): SupabaseClient {
+  return createClient(url, anonKey, {
+    global: {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+    },
+  });
+}
 
-function isValidUserRole(value: unknown): value is UserRole {
-  return (
-    value === 'super_admin' ||
-    value === 'admin_trainer' ||
-    value === 'team_member' ||
-    value === 'student_viewer'
-  );
+/**
+ * Verifies the caller's Supabase Auth JWT and resolves authoritative workspace role
+ * strictly from public.workspace_members using the caller's own RLS-scoped token.
+ * Never trusts client-supplied roles, email comparisons, or user_metadata for privileges.
+ */
+export async function verifyAuthenticatedWorkspaceSession(req: Request): Promise<
+  | { ok: true; session: VerifiedAuthenticatedSession; userClient: SupabaseClient }
+  | { ok: false; status: number; code: string; error: string }
+> {
+  const { url, isValidUrl, anonKey } = getSupabasePublicEnv();
+  if (!isValidUrl || !url || anonKey.length <= 10) {
+    return {
+      ok: false,
+      status: 503,
+      code: 'AUTH_UNCONFIGURED',
+      error: 'Supabase authentication is not configured on the server.',
+    };
+  }
+
+  const token = extractBearerToken(req);
+  if (!token) {
+    return {
+      ok: false,
+      status: 401,
+      code: 'AUTH_REQUIRED',
+      error: 'Authentication required. Please sign in with your Supabase account.',
+    };
+  }
+
+  try {
+    const userClient = createUserScopedClient(url, anonKey, token);
+    const { data: userData, error: userError } = await userClient.auth.getUser(token);
+    if (userError || !userData?.user) {
+      return {
+        ok: false,
+        status: 401,
+        code: 'INVALID_SESSION',
+        error: 'Invalid or expired session token. Please sign in again.',
+      };
+    }
+
+    const { data: membershipRows, error: membershipError } = await userClient
+      .from('workspace_members')
+      .select('workspace_id, role')
+      .eq('user_id', userData.user.id)
+      .limit(20);
+
+    const resolved = resolveAuthoritativeRole(membershipRows, Boolean(membershipError));
+    const metadata =
+      userData.user.user_metadata && typeof userData.user.user_metadata === 'object'
+        ? (userData.user.user_metadata as Record<string, unknown>)
+        : null;
+
+    return {
+      ok: true,
+      userClient,
+      session: {
+        userId: userData.user.id,
+        email: userData.user.email ?? null,
+        fullName:
+          typeof metadata?.full_name === 'string' && metadata.full_name.trim().length > 0
+            ? metadata.full_name.trim()
+            : null,
+        requestedAccountType: readRequestedAccountType(metadata),
+        ...resolved,
+      },
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      code: 'AUTH_SERVICE_ERROR',
+      error: 'Unable to reach Supabase authentication service.',
+    };
+  }
 }
 
 /**
@@ -68,103 +158,52 @@ function isValidUserRole(value: unknown): value is UserRole {
  */
 export function requireWorkspaceRole(allowedRoles: readonly UserRole[]) {
   return async (req: Request, res: Response, next: NextFunction): Promise<void> => {
-    const { url, isValidUrl, anonKey } = getSupabasePublicEnv();
-    if (!isValidUrl || !url || anonKey.length <= 10) {
-      res.status(503).json({
-        error: 'Supabase authentication is not configured on the server.',
-        code: 'AUTH_UNCONFIGURED',
+    const verified = await verifyAuthenticatedWorkspaceSession(req);
+    if (!verified.ok) {
+      res.status(verified.status).json({
+        error: verified.error,
+        code: verified.code,
       });
       return;
     }
 
-    const token = extractBearerToken(req);
-    if (!token) {
-      res.status(401).json({
-        error: 'Authentication required. Please sign in with your Supabase account.',
-        code: 'AUTH_REQUIRED',
-      });
-      return;
-    }
-
-    try {
-      const userClient = createClient(url, anonKey, {
-        global: {
-          headers: {
-            Authorization: `Bearer ${token}`,
-          },
-        },
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false,
-        },
-      });
-
-      const { data: userData, error: userError } = await userClient.auth.getUser(token);
-      if (userError || !userData?.user) {
-        res.status(401).json({
-          error: 'Invalid or expired session token. Please sign in again.',
-          code: 'INVALID_SESSION',
-        });
-        return;
-      }
-
-      const { data: membershipRows, error: membershipError } = await userClient
-        .from('workspace_members')
-        .select('workspace_id, role')
-        .eq('user_id', userData.user.id)
-        .limit(20);
-
-      if (membershipError) {
-        res.status(502).json({
-          error: 'Unable to verify workspace membership.',
-          code: 'MEMBERSHIP_LOOKUP_FAILED',
-        });
-        return;
-      }
-
-      const memberships = (membershipRows ?? [])
-        .filter(
-          (row): row is { workspace_id: string; role: string } =>
-            typeof row?.workspace_id === 'string' && isValidUserRole(row?.role)
-        )
-        .map((row) => ({
-          workspaceId: row.workspace_id,
-          role: row.role as UserRole,
-        }))
-        .sort((a, b) => ROLE_PRIORITY[b.role] - ROLE_PRIORITY[a.role]);
-
-      if (memberships.length === 0) {
-        res.status(403).json({
-          error:
-            'No workspace membership found for this account. Assign a workspace role in Supabase to use AI generation.',
-          code: 'NO_WORKSPACE_MEMBERSHIP',
-        });
-        return;
-      }
-
-      const permittedMembership = memberships.find((m) => allowedRoles.includes(m.role));
-      if (!permittedMembership) {
-        res.status(403).json({
-          error:
-            'Your workspace role does not allow AI generation. Required: team_member, admin_trainer, or super_admin.',
-          code: 'ROLE_FORBIDDEN',
-        });
-        return;
-      }
-
-      req.workspaceUser = {
-        userId: userData.user.id,
-        email: userData.user.email ?? null,
-        workspaceId: permittedMembership.workspaceId,
-        role: permittedMembership.role,
-        memberships,
-      };
-      next();
-    } catch {
+    const { session, userClient } = verified;
+    if (session.roleSource === 'lookup_error') {
       res.status(502).json({
-        error: 'Unable to reach Supabase authentication service.',
-        code: 'AUTH_SERVICE_ERROR',
+        error: 'Unable to verify workspace membership.',
+        code: 'MEMBERSHIP_LOOKUP_FAILED',
       });
+      return;
     }
+
+    if (!session.hasMembership || session.memberships.length === 0) {
+      res.status(403).json({
+        error:
+          'No workspace membership found for this account. Assign a workspace role in Supabase before accessing protected endpoints.',
+        code: 'NO_WORKSPACE_MEMBERSHIP',
+      });
+      return;
+    }
+
+    const permittedMembership = session.memberships.find((m) =>
+      allowedRoles.includes(m.role)
+    );
+    if (!permittedMembership) {
+      res.status(403).json({
+        error: `Your workspace role (${session.role}) is not permitted for this action.`,
+        code: 'ROLE_FORBIDDEN',
+      });
+      return;
+    }
+
+    req.workspaceUser = {
+      userId: session.userId,
+      email: session.email,
+      workspaceId: permittedMembership.workspaceId,
+      role: permittedMembership.role,
+      memberships: session.memberships,
+    };
+    req.supabaseUserClient = userClient;
+    next();
   };
 }

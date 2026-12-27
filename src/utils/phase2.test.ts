@@ -106,6 +106,36 @@ test('WooCommerce CSV formatter neutralizes formulas, validates SKUs/prices, and
   assert.equal(reparsed[0]?.regularPrice, '900');
 });
 
+test('parseWooCsvText handles multiline rows, quoted newlines, empty rows, and invalid input', () => {
+  // Multiple rows with CRLF, blank lines, comma-only empty rows, and quoted comma/newline
+  const multiline = [
+    '\uFEFFSKU,Title,Type,Price,Sale_Price,Category,Quantity,Short description',
+    'SKU-101,"Cotton Shirt, Blue",simple,1200,990,"Men > Shirts",15,"Soft cotton\nBreathable fabric"',
+    '',
+    '   ,  ,  ,  ',
+    'SKU-102,Course Bundle,virtual,3500,,Training,99,Online access',
+  ].join('\r\n');
+
+  const parsed = parseWooCsvText(multiline);
+  assert.equal(parsed.length, 2);
+  assert.equal(parsed[0]?.sku, 'SKU-101');
+  assert.equal(parsed[0]?.name, 'Cotton Shirt, Blue');
+  assert.equal(parsed[0]?.regularPrice, '1200');
+  assert.equal(parsed[0]?.salePrice, '990');
+  assert.equal(parsed[0]?.shortDescription, 'Soft cotton\nBreathable fabric');
+  assert.equal(parsed[1]?.sku, 'SKU-102');
+  assert.equal(parsed[1]?.type, 'virtual');
+  assert.equal(parsed[1]?.stock, '99');
+
+  // Invalid / incomplete inputs must return empty array
+  assert.deepEqual(parseWooCsvText(''), []);
+  assert.deepEqual(parseWooCsvText('   \n  \n  '), []);
+  assert.deepEqual(parseWooCsvText('SKU,Name,Regular price'), []);
+  assert.deepEqual(parseWooCsvText('SKU,Name,Regular price\n   \n,,,'), []);
+  assert.deepEqual(parseWooCsvText('foo,bar,baz\n1,2,3'), []);
+  assert.deepEqual(parseWooCsvText('just some random text\nnot csv headers'), []);
+});
+
 test('Export engine produces safe filenames, TXT, CSV, and valid DOCX blobs', async () => {
   assert.equal(slugifyFilename('Client Audit: Q4 / 2026!'), 'client-audit-q4-2026');
 

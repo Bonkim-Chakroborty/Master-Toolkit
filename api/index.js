@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient as createClient2 } from "@supabase/supabase-js";
-import { z as z2 } from "zod";
+import { z as z3 } from "zod";
 
 // src/config/toolRegistry.ts
 var TOOL_REGISTRY = [
@@ -120,15 +120,16 @@ var TOOL_REGISTRY = [
     category: "web_dev",
     phase: 1,
     phaseWeekLabel: { en: "Phase 1 \xB7 Week 2", bn: "\u09A7\u09BE\u09AA \u09E7 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09E8" },
-    status: "foundation_ready",
+    status: "active",
+    viewId: "api_registry",
     name: { en: "API Contract Registry", bn: "\u098F\u09AA\u09BF\u0986\u0987 \u0995\u09A8\u09CD\u099F\u09CD\u09B0\u09BE\u0995\u09CD\u099F \u09B0\u09C7\u099C\u09BF\u09B8\u09CD\u099F\u09CD\u09B0\u09BF" },
     shortDescription: {
-      en: "Reference blueprint for server-side /api/* endpoints, validation schemas, and auth guards.",
-      bn: "\u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0-\u09B8\u09BE\u0987\u09A1 /api/* \u098F\u09A8\u09CD\u09A1\u09AA\u09AF\u09BC\u09C7\u09A8\u09CD\u099F, \u09AD\u09CD\u09AF\u09BE\u09B2\u09BF\u09A1\u09C7\u09B6\u09A8 \u09B8\u09CD\u0995\u09BF\u09AE\u09BE \u098F\u09AC\u0982 \u0985\u09A5 \u0997\u09BE\u09B0\u09CD\u09A1\u09C7\u09B0 \u09B0\u09C7\u09AB\u09BE\u09B0\u09C7\u09A8\u09CD\u09B8 \u09AC\u09CD\u09B2\u09C1\u09AA\u09CD\u09B0\u09BF\u09A8\u09CD\u099F\u0964"
+      en: "Searchable reference for every server-side /api/* endpoint, auth guard, validation schema, and rate limit.",
+      bn: "\u09AA\u09CD\u09B0\u09A4\u09BF\u099F\u09BF \u09B8\u09BE\u09B0\u09CD\u09AD\u09BE\u09B0-\u09B8\u09BE\u0987\u09A1 /api/* \u098F\u09A8\u09CD\u09A1\u09AA\u09AF\u09BC\u09C7\u09A8\u09CD\u099F, \u0985\u09A5 \u0997\u09BE\u09B0\u09CD\u09A1, \u09AD\u09CD\u09AF\u09BE\u09B2\u09BF\u09A1\u09C7\u09B6\u09A8 \u09B8\u09CD\u0995\u09BF\u09AE\u09BE \u098F\u09AC\u0982 \u09B0\u09C7\u099F \u09B2\u09BF\u09AE\u09BF\u099F\u09C7\u09B0 \u09B8\u09BE\u09B0\u09CD\u099A\u09AF\u09CB\u0997\u09CD\u09AF \u09B0\u09C7\u09AB\u09BE\u09B0\u09C7\u09A8\u09CD\u09B8\u0964"
     },
     detailedScope: {
-      en: "Active Phase 1 foundation specification documenting Express API routes (/api/health, /api/tools, /api/roles, /api/roadmap) and zod input validation patterns.",
-      bn: "\u09A7\u09BE\u09AA \u09E7 \u09AB\u09BE\u0989\u09A8\u09CD\u09A1\u09C7\u09B6\u09A8\u09C7\u09B0 \u09B8\u0995\u09CD\u09B0\u09BF\u09AF\u09BC \u09B8\u09CD\u09AA\u09C7\u09B8\u09BF\u09AB\u09BF\u0995\u09C7\u09B6\u09A8 \u09AF\u09C7\u0996\u09BE\u09A8\u09C7 Express \u09B0\u09C1\u099F \u0993 zod \u09AD\u09CD\u09AF\u09BE\u09B2\u09BF\u09A1\u09C7\u09B6\u09A8 \u09A8\u09A5\u09BF\u09AD\u09C1\u0995\u09CD\u09A4 \u0986\u099B\u09C7\u0964"
+      en: "Dedicated workbench synced directly with our Express API routes covering system health, auth role verification, workspace members, protected AI generation, and read-only SQL migration previews.",
+      bn: "Express API \u09B0\u09C1\u099F\u09C7\u09B0 \u09B8\u09BE\u09A5\u09C7 \u09B8\u09B0\u09BE\u09B8\u09B0\u09BF \u09AF\u09C1\u0995\u09CD\u09A4 \u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995\u09AC\u09C7\u099E\u09CD\u099A \u09AF\u09C7\u0996\u09BE\u09A8\u09C7 \u09B9\u09C7\u09B2\u09A5, \u0985\u09A5, \u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995\u09B8\u09CD\u09AA\u09C7\u09B8 \u09B8\u09A6\u09B8\u09CD\u09AF, \u098F\u0986\u0987 \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u09B6\u09A8 \u098F\u09AC\u0982 SQL \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989 \u098F\u09A8\u09CD\u09A1\u09AA\u09AF\u09BC\u09C7\u09A8\u09CD\u099F \u09A8\u09A5\u09BF\u09AD\u09C1\u0995\u09CD\u09A4 \u0986\u099B\u09C7\u0964"
     },
     iconKey: "code",
     requiredPermission: "tools:web_dev",
@@ -199,23 +200,23 @@ var TOOL_REGISTRY = [
     phase: 2,
     phaseWeekLabel: { en: "Phase 2 \xB7 Week 3", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09E9" },
     status: "active",
-    viewId: "seo_audit",
-    name: { en: "SEO Audit & Brief Workspace", bn: "\u098F\u09B8\u0987\u0993 \u0985\u09A1\u09BF\u099F \u0993 \u09AC\u09CD\u09B0\u09BF\u09AB \u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995\u09B8\u09CD\u09AA\u09C7\u09B8" },
+    viewId: "seo_brief",
+    name: { en: "SEO Brief & Keyword Planner", bn: "\u098F\u09B8\u0987\u0993 \u09AC\u09CD\u09B0\u09BF\u09AB \u0993 \u0995\u09BF\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09AA\u09CD\u09B2\u09CD\u09AF\u09BE\u09A8\u09BE\u09B0" },
     shortDescription: {
-      en: "Run page audits, CRO reviews, technical SEO checklists, and export client-ready SEO reports.",
-      bn: "\u09AA\u09C7\u099C \u0985\u09A1\u09BF\u099F, CRO \u09B0\u09BF\u09AD\u09BF\u0989, \u099F\u09C7\u0995\u09A8\u09BF\u0995\u09CD\u09AF\u09BE\u09B2 \u098F\u09B8\u0987\u0993 \u099A\u09C7\u0995\u09B2\u09BF\u09B8\u09CD\u099F \u098F\u09AC\u0982 \u0995\u09CD\u09B2\u09BE\u09AF\u09BC\u09C7\u09A8\u09CD\u099F-\u09B0\u09C7\u09A1\u09BF \u098F\u09B8\u0987\u0993 \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C1\u09A8\u0964"
+      en: "Group target keywords by search intent, draft SEO titles/meta, build H1\u2013H3 content outlines, and export client briefs.",
+      bn: "\u09B8\u09BE\u09B0\u09CD\u099A \u0987\u09A8\u09CD\u099F\u09C7\u09A8\u09CD\u099F \u0985\u09A8\u09C1\u09AF\u09BE\u09AF\u09BC\u09C0 \u0995\u09BF\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09B8\u09BE\u099C\u09BE\u09A8, \u098F\u09B8\u0987\u0993 \u099F\u09BE\u0987\u099F\u09C7\u09B2/\u09AE\u09C7\u099F\u09BE \u09B2\u09BF\u0996\u09C1\u09A8, H1\u2013H3 \u0986\u0989\u099F\u09B2\u09BE\u0987\u09A8 \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C1\u09A8 \u098F\u09AC\u0982 \u09AC\u09CD\u09B0\u09BF\u09AB \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F \u0995\u09B0\u09C1\u09A8\u0964"
     },
     detailedScope: {
-      en: "Linked directly to the live Page Audit & SEO Helpers workbench for marketing and SEO specialists.",
-      bn: "\u09AE\u09BE\u09B0\u09CD\u0995\u09C7\u099F\u09BF\u0982 \u0993 \u098F\u09B8\u0987\u0993 \u099F\u09BF\u09AE\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09B2\u09BE\u0987\u09AD \u09AA\u09C7\u099C \u0985\u09A1\u09BF\u099F \u0993 \u098F\u09B8\u0987\u0993 \u09B9\u09C7\u09B2\u09CD\u09AA\u09BE\u09B0 \u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995\u09AC\u09C7\u099E\u09CD\u099A\u09C7 \u09B8\u09B0\u09BE\u09B8\u09B0\u09BF \u09AF\u09C1\u0995\u09CD\u09A4\u0964"
+      en: "Dedicated planning workbench with keyword clusters, intent mapping, topic outline builder, placement checklist, local persistence, export tools, and optional AI idea drafting (no fabricated search volume metrics).",
+      bn: "\u0995\u09BF\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0995\u09CD\u09B2\u09BE\u09B8\u09CD\u099F\u09BE\u09B0, \u0987\u09A8\u09CD\u099F\u09C7\u09A8\u09CD\u099F \u09AE\u09CD\u09AF\u09BE\u09AA\u09BF\u0982, \u0986\u0989\u099F\u09B2\u09BE\u0987\u09A8 \u09AC\u09BF\u09B2\u09CD\u09A1\u09BE\u09B0, \u09AA\u09CD\u09B2\u09C7\u09B8\u09AE\u09C7\u09A8\u09CD\u099F \u099A\u09C7\u0995\u09B2\u09BF\u09B8\u09CD\u099F, \u09B2\u09CB\u0995\u09BE\u09B2 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0993 \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F\u09B8\u09B9 \u09AA\u09C2\u09B0\u09CD\u09A3\u09BE\u0999\u09CD\u0997 \u09AA\u09CD\u09B2\u09CD\u09AF\u09BE\u09A8\u09BF\u0982 \u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995\u09AC\u09C7\u099E\u09CD\u099A\u0964"
     },
     iconKey: "search",
     requiredPermission: "tools:marketing",
     minimumRole: "team_member",
-    keywords: ["seo", "keyword", "content", "brief", "search", "audit", "cro", "\u098F\u09B8\u0987\u0993"],
+    keywords: ["seo", "keyword", "content", "brief", "outline", "intent", "cluster", "\u098F\u09B8\u0987\u0993", "\u0995\u09BF\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1"],
     deliverables: [
-      { en: "Technical SEO & CRO scored checklists", bn: "\u09B8\u09CD\u0995\u09CB\u09B0\u09B8\u09B9 \u099F\u09C7\u0995\u09A8\u09BF\u0995\u09CD\u09AF\u09BE\u09B2 \u098F\u09B8\u0987\u0993 \u0993 CRO \u099A\u09C7\u0995\u09B2\u09BF\u09B8\u09CD\u099F" },
-      { en: "Client audit report DOCX / CSV / JSON export", bn: "DOCX / CSV / JSON \u0995\u09CD\u09B2\u09BE\u09AF\u09BC\u09C7\u09A8\u09CD\u099F \u0985\u09A1\u09BF\u099F \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
+      { en: "Keyword intent clustering & topic outline builder", bn: "\u0995\u09BF\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u0987\u09A8\u09CD\u099F\u09C7\u09A8\u09CD\u099F \u0995\u09CD\u09B2\u09BE\u09B8\u09CD\u099F\u09BE\u09B0\u09BF\u0982 \u0993 \u0986\u0989\u099F\u09B2\u09BE\u0987\u09A8 \u09AC\u09BF\u09B2\u09CD\u09A1\u09BE\u09B0" },
+      { en: "Client content brief DOCX / CSV / JSON / TXT export", bn: "DOCX / CSV / JSON / TXT \u0995\u09A8\u099F\u09C7\u09A8\u09CD\u099F \u09AC\u09CD\u09B0\u09BF\u09AB \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
     ]
   },
   {
@@ -329,15 +330,16 @@ var TOOL_REGISTRY = [
     category: "training",
     phase: 1,
     phaseWeekLabel: { en: "Phase 1 \xB7 Week 2", bn: "\u09A7\u09BE\u09AA \u09E7 \xB7 \u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09E8" },
-    status: "foundation_ready",
+    status: "active",
+    viewId: "shortcut_handbook",
     name: { en: "Keyboard Shortcut Handbook", bn: "\u0995\u09C0\u09AC\u09CB\u09B0\u09CD\u09A1 \u09B6\u09B0\u09CD\u099F\u0995\u09BE\u099F \u09B9\u09CD\u09AF\u09BE\u09A8\u09CD\u09A1\u09AC\u09C1\u0995" },
     shortDescription: {
-      en: "Searchable bilingual handbook covering Windows, macOS, browser, and office shortcuts.",
-      bn: "\u0989\u0987\u09A8\u09CD\u09A1\u09CB\u099C, \u09AE\u09CD\u09AF\u09BE\u0995\u0993\u098F\u09B8, \u09AC\u09CD\u09B0\u09BE\u0989\u099C\u09BE\u09B0 \u0993 \u0985\u09AB\u09BF\u09B8 \u09B8\u09AB\u099F\u0993\u09AF\u09BC\u09CD\u09AF\u09BE\u09B0\u09C7\u09B0 \u09A6\u09CD\u09AC\u09BF\u09AD\u09BE\u09B7\u09BF\u0995 \u09B6\u09B0\u09CD\u099F\u0995\u09BE\u099F \u09A4\u09BE\u09B2\u09BF\u0995\u09BE\u0964"
+      en: "Searchable bilingual handbook covering Windows, macOS, browser, office, and workspace shortcuts.",
+      bn: "\u0989\u0987\u09A8\u09CD\u09A1\u09CB\u099C, \u09AE\u09CD\u09AF\u09BE\u0995\u0993\u098F\u09B8, \u09AC\u09CD\u09B0\u09BE\u0989\u099C\u09BE\u09B0, \u0985\u09AB\u09BF\u09B8 \u0993 \u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995\u09B8\u09CD\u09AA\u09C7\u09B8\u09C7\u09B0 \u09A6\u09CD\u09AC\u09BF\u09AD\u09BE\u09B7\u09BF\u0995 \u09B8\u09BE\u09B0\u09CD\u099A\u09AF\u09CB\u0997\u09CD\u09AF \u09B6\u09B0\u09CD\u099F\u0995\u09BE\u099F \u09A4\u09BE\u09B2\u09BF\u0995\u09BE\u0964"
     },
     detailedScope: {
-      en: "Phase 1 training-track foundation ready for students and trainers. Includes clean keyboard navigation patterns and workspace shortcut documentation.",
-      bn: "\u09A7\u09BE\u09AA \u09E7-\u098F \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0993 \u09AA\u09CD\u09B0\u09B6\u09BF\u0995\u09CD\u09B7\u0995\u09A6\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09AA\u09CD\u09B0\u09B8\u09CD\u09A4\u09C1\u09A4 \u09B0\u09C7\u09AB\u09BE\u09B0\u09C7\u09A8\u09CD\u09B8 \u09A8\u09BF\u09B0\u09CD\u09A6\u09C7\u09B6\u09BF\u0995\u09BE\u0964"
+      en: "Interactive training-track handbook with category filters, instant search, copyable key combinations, and clear bilingual explanations.",
+      bn: "\u0995\u09CD\u09AF\u09BE\u099F\u09BE\u0997\u09B0\u09BF \u09AB\u09BF\u09B2\u09CD\u099F\u09BE\u09B0, \u09A6\u09CD\u09B0\u09C1\u09A4 \u09B8\u09BE\u09B0\u09CD\u099A, \u0995\u09AA\u09BF \u09B8\u09C1\u09AC\u09BF\u09A7\u09BE \u098F\u09AC\u0982 \u09A6\u09CD\u09AC\u09BF\u09AD\u09BE\u09B7\u09BF\u0995 \u09AC\u09CD\u09AF\u09BE\u0996\u09CD\u09AF\u09BE\u09B8\u09B9 \u0987\u09A8\u09CD\u099F\u09BE\u09B0\u0985\u09CD\u09AF\u09BE\u0995\u09CD\u099F\u09BF\u09AD \u09B6\u09B0\u09CD\u099F\u0995\u09BE\u099F \u09B9\u09CD\u09AF\u09BE\u09A8\u09CD\u09A1\u09AC\u09C1\u0995\u0964"
     },
     iconKey: "keyboard",
     requiredPermission: "tools:training",
@@ -589,6 +591,9 @@ function hasPermission(role, permission) {
   if (!def) return false;
   return def.permissions.includes(permission);
 }
+function meetsMinimumRole(currentRole, minimumRole) {
+  return ROLE_DEFINITIONS[currentRole].level >= ROLE_DEFINITIONS[minimumRole].level;
+}
 function getRoleList() {
   return ROLE_ORDER.map((roleId) => ROLE_DEFINITIONS[roleId]);
 }
@@ -648,10 +653,10 @@ var APPROVED_ROADMAP = [
       {
         id: "p1-env",
         title: {
-          en: "Live Supabase PostgreSQL & Auth connected, verified, and RLS-hardened",
-          bn: "\u09B2\u09BE\u0987\u09AD Supabase PostgreSQL \u0993 Auth \u09B8\u0982\u09AF\u09C1\u0995\u09CD\u09A4, \u09AF\u09BE\u099A\u09BE\u0987\u0995\u09C3\u09A4 \u0993 RLS-\u09B8\u09C1\u09B0\u0995\u09CD\u09B7\u09BF\u09A4"
+          en: "Supabase PostgreSQL & Auth live verification (requires environment variables)",
+          bn: "Supabase PostgreSQL \u0993 Auth \u09B2\u09BE\u0987\u09AD \u09AF\u09BE\u099A\u09BE\u0987 (\u098F\u09A8\u09AD\u09BE\u09AF\u09BC\u09B0\u09A8\u09AE\u09C7\u09A8\u09CD\u099F \u09AD\u09C7\u09B0\u09BF\u09AF\u09BC\u09C7\u09AC\u09B2 \u09AA\u09CD\u09B0\u09AF\u09BC\u09CB\u099C\u09A8)"
         },
-        status: "completed"
+        status: "in_progress"
       }
     ]
   },
@@ -668,34 +673,34 @@ var APPROVED_ROADMAP = [
       {
         id: "p2-ai",
         title: {
-          en: "AI Story & Ad Copy Generator (hooks, FB ads, CTAs, Reels scripts, visual prompts)",
-          bn: "\u098F\u0986\u0987 \u09B8\u09CD\u099F\u09CB\u09B0\u09BF \u0993 \u0985\u09CD\u09AF\u09BE\u09A1 \u0995\u09AA\u09BF \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u099F\u09B0 (\u09B9\u09C1\u0995, \u09AB\u09C7\u09B8\u09AC\u09C1\u0995 \u0985\u09CD\u09AF\u09BE\u09A1, CTA, \u09B8\u09CD\u0995\u09CD\u09B0\u09BF\u09AA\u09CD\u099F, \u09AD\u09BF\u099C\u09CD\u09AF\u09C1\u09AF\u09BC\u09BE\u09B2 \u09AA\u09CD\u09B0\u09AE\u09CD\u09AA\u099F)"
+          en: "AI Story & Ad Copy Generator (8 modes including SEO & email sequences via server-side Gemini)",
+          bn: "\u098F\u0986\u0987 \u09B8\u09CD\u099F\u09CB\u09B0\u09BF \u0993 \u0985\u09CD\u09AF\u09BE\u09A1 \u0995\u09AA\u09BF \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u099F\u09B0 (\u098F\u09B8\u0987\u0993 \u0993 \u0987\u09AE\u09C7\u0987\u09B2 \u09B8\u09BF\u0995\u09CB\u09AF\u09BC\u09C7\u09A8\u09CD\u09B8\u09B8\u09B9 \u09EE\u099F\u09BF \u09AE\u09CB\u09A1)"
         },
-        status: "in_progress"
+        status: "completed"
       },
       {
         id: "p2-seo",
         title: {
-          en: "Page Audit & SEO Helpers (Meta/OG preview, CRO & Technical SEO checklists)",
-          bn: "\u09AA\u09C7\u099C \u0985\u09A1\u09BF\u099F \u0993 \u098F\u09B8\u0987\u0993 \u09B9\u09C7\u09B2\u09CD\u09AA\u09BE\u09B0 (\u09AE\u09C7\u099F\u09BE/\u0993\u099C\u09BF \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989, CRO \u0993 \u099F\u09C7\u0995\u09A8\u09BF\u0995\u09CD\u09AF\u09BE\u09B2 \u098F\u09B8\u0987\u0993 \u099A\u09C7\u0995\u09B2\u09BF\u09B8\u09CD\u099F)"
+          en: "Page Audit, SEO Brief & Keyword Planner (Meta/OG preview, intent clustering, checklists)",
+          bn: "\u09AA\u09C7\u099C \u0985\u09A1\u09BF\u099F, \u098F\u09B8\u0987\u0993 \u09AC\u09CD\u09B0\u09BF\u09AB \u0993 \u0995\u09BF\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u09A1 \u09AA\u09CD\u09B2\u09CD\u09AF\u09BE\u09A8\u09BE\u09B0 (\u09AE\u09C7\u099F\u09BE/\u0993\u099C\u09BF \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989, \u0987\u09A8\u09CD\u099F\u09C7\u09A8\u09CD\u099F \u0995\u09CD\u09B2\u09BE\u09B8\u09CD\u099F\u09BE\u09B0, \u099A\u09C7\u0995\u09B2\u09BF\u09B8\u09CD\u099F)"
         },
-        status: "in_progress"
+        status: "completed"
       },
       {
         id: "p2-woo",
         title: {
-          en: "WooCommerce Helpers (Product CSV formatter, hooks, shortcodes, migration checklist)",
-          bn: "WooCommerce \u09B9\u09C7\u09B2\u09CD\u09AA\u09BE\u09B0 (\u09AA\u09CD\u09B0\u09CB\u09A1\u09BE\u0995\u09CD\u099F CSV, \u09B9\u09C1\u0995, \u09B6\u09B0\u09CD\u099F\u0995\u09CB\u09A1, \u09AE\u09BE\u0987\u0997\u09CD\u09B0\u09C7\u09B6\u09A8 \u099A\u09C7\u0995\u09B2\u09BF\u09B8\u09CD\u099F)"
+          en: "WooCommerce Helpers (multiline CSV formatter, hooks, shortcodes, migration checklist)",
+          bn: "WooCommerce \u09B9\u09C7\u09B2\u09CD\u09AA\u09BE\u09B0 (\u09AE\u09BE\u09B2\u09CD\u099F\u09BF\u09B2\u09BE\u0987\u09A8 CSV, \u09B9\u09C1\u0995, \u09B6\u09B0\u09CD\u099F\u0995\u09CB\u09A1, \u09AE\u09BE\u0987\u0997\u09CD\u09B0\u09C7\u09B6\u09A8 \u099A\u09C7\u0995\u09B2\u09BF\u09B8\u09CD\u099F)"
         },
-        status: "in_progress"
+        status: "completed"
       },
       {
         id: "p2-export",
         title: {
-          en: "Export Engine (CSV, JSON, TXT, DOCX & Client Audit Reports)",
-          bn: "\u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F \u0987\u099E\u09CD\u099C\u09BF\u09A8 (CSV, JSON, TXT, DOCX \u0993 \u0995\u09CD\u09B2\u09BE\u09AF\u09BC\u09C7\u09A8\u09CD\u099F \u0985\u09A1\u09BF\u099F \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F)"
+          en: "Export Engine (multi-column CSV, JSON, TXT, DOCX & artifact reopening)",
+          bn: "\u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F \u0987\u099E\u09CD\u099C\u09BF\u09A8 (\u09AE\u09BE\u09B2\u09CD\u099F\u09BF-\u0995\u09B2\u09BE\u09AE CSV, JSON, TXT, DOCX \u0993 \u0986\u09B0\u09CD\u099F\u09BF\u09AB\u09CD\u09AF\u09BE\u0995\u09CD\u099F \u09AA\u09C1\u09A8\u09B0\u09BE\u09AF\u09BC \u0996\u09CB\u09B2\u09BE)"
         },
-        status: "in_progress"
+        status: "completed"
       }
     ]
   },
@@ -704,32 +709,32 @@ var APPROVED_ROADMAP = [
     weekRange: { en: "Week 5\u20136", bn: "\u09B8\u09AA\u09CD\u09A4\u09BE\u09B9 \u09EB\u2013\u09EC" },
     title: { en: "Phase 3 \u2014 Training, Analytics & Production Launch", bn: "\u09A7\u09BE\u09AA \u09E9 \u2014 \u099F\u09CD\u09B0\u09C7\u09A8\u09BF\u0982, \u0985\u09CD\u09AF\u09BE\u09A8\u09BE\u09B2\u09BF\u099F\u09BF\u0995\u09CD\u09B8 \u0993 \u09B2\u099E\u09CD\u099A" },
     summary: {
-      en: "Complete remaining modules, connect saved team records & audit logs, run end-to-end security review, and deploy production build.",
-      bn: "\u0985\u09AC\u09B6\u09BF\u09B7\u09CD\u099F \u09AE\u09A1\u09BF\u0989\u09B2 \u09B8\u09AE\u09CD\u09AA\u09A8\u09CD\u09A8 \u0995\u09B0\u09BE, \u099F\u09BF\u09AE \u09B0\u09C7\u0995\u09B0\u09CD\u09A1 \u0993 \u0985\u09A1\u09BF\u099F \u09B2\u0997 \u09B8\u0982\u09AF\u09CB\u0997, \u09A8\u09BF\u09B0\u09BE\u09AA\u09A4\u09CD\u09A4\u09BE \u09AA\u09B0\u09CD\u09AF\u09BE\u09B2\u09CB\u099A\u09A8\u09BE \u098F\u09AC\u0982 \u09AA\u09CD\u09B0\u09CB\u09A1\u09BE\u0995\u09B6\u09A8 \u09A1\u09BF\u09AA\u09CD\u09B2\u09AF\u09BC\u09AE\u09C7\u09A8\u09CD\u099F\u0964"
+      en: "All 17 interactive tool workbenches implemented. Remaining live steps require Supabase env vars, GEMINI_API_KEY, and production deployment.",
+      bn: "\u09E7\u09ED\u099F\u09BF \u0987\u09A8\u09CD\u099F\u09BE\u09B0\u0985\u09CD\u09AF\u09BE\u0995\u09CD\u099F\u09BF\u09AD \u099F\u09C1\u09B2 \u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995\u09AC\u09C7\u099E\u09CD\u099A \u09B8\u09AE\u09CD\u09AA\u09A8\u09CD\u09A8\u0964 \u0985\u09AC\u09B6\u09BF\u09B7\u09CD\u099F \u09B2\u09BE\u0987\u09AD \u09A7\u09BE\u09AA\u0997\u09C1\u09B2\u09CB\u09B0 \u099C\u09A8\u09CD\u09AF Supabase, GEMINI_API_KEY \u0993 \u09AA\u09CD\u09B0\u09CB\u09A1\u09BE\u0995\u09B6\u09A8 \u09A1\u09BF\u09AA\u09CD\u09B2\u09AF\u09BC\u09AE\u09C7\u09A8\u09CD\u099F \u09AA\u09CD\u09B0\u09AF\u09BC\u09CB\u099C\u09A8\u0964"
     },
-    status: "scheduled",
+    status: "active",
     milestones: [
       {
         id: "p3-tools",
         title: {
-          en: "Web Vitals Audit, Email Sequence Planner, ROAS Calculator & Quiz Builder",
-          bn: "\u0993\u09AF\u09BC\u09C7\u09AC \u09AD\u09BE\u0987\u099F\u09BE\u09B2\u09B8 \u0985\u09A1\u09BF\u099F, \u0987\u09AE\u09C7\u0987\u09B2 \u09AA\u09CD\u09B2\u09CD\u09AF\u09BE\u09A8\u09BE\u09B0, ROAS \u0995\u09CD\u09AF\u09BE\u09B2\u0995\u09C1\u09B2\u09C7\u099F\u09B0 \u0993 \u0995\u09C1\u0987\u099C \u09AC\u09BF\u09B2\u09CD\u09A1\u09BE\u09B0"
+          en: "Web Vitals Audit, Email Sequence Planner, ROAS Calculator, Syllabus & Quiz Builder",
+          bn: "\u0993\u09AF\u09BC\u09C7\u09AC \u09AD\u09BE\u0987\u099F\u09BE\u09B2\u09B8 \u0985\u09A1\u09BF\u099F, \u0987\u09AE\u09C7\u0987\u09B2 \u09AA\u09CD\u09B2\u09CD\u09AF\u09BE\u09A8\u09BE\u09B0, ROAS \u0995\u09CD\u09AF\u09BE\u09B2\u0995\u09C1\u09B2\u09C7\u099F\u09B0, \u09B8\u09BF\u09B2\u09C7\u09AC\u09BE\u09B8 \u0993 \u0995\u09C1\u0987\u099C \u09AC\u09BF\u09B2\u09CD\u09A1\u09BE\u09B0"
         },
-        status: "scheduled"
+        status: "completed"
       },
       {
         id: "p3-audit",
         title: {
-          en: "Live Supabase Auth sessions, role invitations, and workspace audit trail",
-          bn: "\u09B2\u09BE\u0987\u09AD Supabase Auth \u09B8\u09C7\u09B6\u09A8, \u09B8\u09A6\u09B8\u09CD\u09AF \u0986\u09AE\u09A8\u09CD\u09A4\u09CD\u09B0\u09A3 \u0993 \u0985\u09A1\u09BF\u099F \u099F\u09CD\u09B0\u09C7\u0987\u09B2"
+          en: "Live Supabase Auth sessions, role provisioning SQL, and workspace audit trail verification",
+          bn: "\u09B2\u09BE\u0987\u09AD Supabase Auth \u09B8\u09C7\u09B6\u09A8, \u09B0\u09CB\u09B2 \u09AA\u09CD\u09B0\u09CB\u09AD\u09BF\u09B6\u09A8\u09BF\u0982 SQL \u0993 \u0985\u09A1\u09BF\u099F \u099F\u09CD\u09B0\u09C7\u0987\u09B2 \u09AF\u09BE\u099A\u09BE\u0987"
         },
-        status: "scheduled"
+        status: "in_progress"
       },
       {
         id: "p3-qa",
         title: {
-          en: "Accessibility verification, RLS audit, and production rollout",
-          bn: "\u0985\u09CD\u09AF\u09BE\u0995\u09CD\u09B8\u09C7\u09B8\u09BF\u09AC\u09BF\u09B2\u09BF\u099F\u09BF \u09AF\u09BE\u099A\u09BE\u0987, RLS \u0985\u09A1\u09BF\u099F \u0993 \u09AA\u09CD\u09B0\u09CB\u09A1\u09BE\u0995\u09B6\u09A8 \u09B0\u09BF\u09B2\u09BF\u099C"
+          en: "Production environment secrets, GitHub sync, and Vercel deployment verification",
+          bn: "\u09AA\u09CD\u09B0\u09CB\u09A1\u09BE\u0995\u09B6\u09A8 \u098F\u09A8\u09AD\u09BE\u09AF\u09BC\u09B0\u09A8\u09AE\u09C7\u09A8\u09CD\u099F \u09B8\u09BF\u0995\u09CD\u09B0\u09C7\u099F, GitHub \u09B8\u09BF\u0999\u09CD\u0995 \u0993 Vercel \u09A1\u09BF\u09AA\u09CD\u09B2\u09AF\u09BC\u09AE\u09C7\u09A8\u09CD\u099F \u09AF\u09BE\u099A\u09BE\u0987"
         },
         status: "scheduled"
       }
@@ -739,7 +744,7 @@ var APPROVED_ROADMAP = [
 
 // src/utils/toolFilters.ts
 function canRoleAccessTool(role, tool) {
-  return hasPermission(role, tool.requiredPermission);
+  return hasPermission(role, tool.requiredPermission) && meetsMinimumRole(role, tool.minimumRole);
 }
 function filterTools(tools, criteria, activeRole, pinnedToolIds) {
   const normalizedQuery = criteria.query.trim().toLowerCase();
@@ -879,6 +884,94 @@ import { z } from "zod";
 
 // server/lib/supabaseAuth.ts
 import { createClient } from "@supabase/supabase-js";
+
+// src/utils/rolePolicy.ts
+var ALL_WORKSPACE_ROLES = [
+  "super_admin",
+  "admin_trainer",
+  "team_member",
+  "student_viewer"
+];
+function isValidWorkspaceRole(value) {
+  return value === "super_admin" || value === "admin_trainer" || value === "team_member" || value === "student_viewer";
+}
+function parsePublicAccountType(value) {
+  if (value === "team_member" || value === "student_viewer") {
+    return value;
+  }
+  return null;
+}
+function readRequestedAccountType(userMetadata) {
+  if (!userMetadata || typeof userMetadata !== "object") return null;
+  return parsePublicAccountType(userMetadata.requested_account_type);
+}
+function resolveAuthoritativeRole(rows, hadLookupError) {
+  if (hadLookupError) {
+    return {
+      role: "student_viewer",
+      roleSource: "lookup_error",
+      hasMembership: false,
+      workspaceId: null,
+      memberships: []
+    };
+  }
+  const memberships = (rows ?? []).filter(
+    (row) => typeof row?.workspace_id === "string" && row.workspace_id.length > 0 && isValidWorkspaceRole(row?.role)
+  ).map((row) => ({
+    workspaceId: row.workspace_id,
+    role: row.role
+  })).sort((a, b) => ROLE_DEFINITIONS[b.role].level - ROLE_DEFINITIONS[a.role].level);
+  if (memberships.length === 0) {
+    return {
+      role: "student_viewer",
+      roleSource: "default_unassigned",
+      hasMembership: false,
+      workspaceId: null,
+      memberships: []
+    };
+  }
+  const primary = memberships[0];
+  return {
+    role: primary.role,
+    roleSource: "database",
+    hasMembership: true,
+    workspaceId: primary.workspaceId,
+    memberships
+  };
+}
+function canChangeMemberRole(input) {
+  if (input.actorRole !== "super_admin") {
+    return {
+      allowed: false,
+      code: "ROLE_FORBIDDEN",
+      reason: "Only a verified super_admin can change workspace member roles."
+    };
+  }
+  if (!isValidWorkspaceRole(input.nextRole)) {
+    return {
+      allowed: false,
+      code: "INVALID_ROLE",
+      reason: "Requested role is not a valid workspace role."
+    };
+  }
+  if (input.currentTargetRole === "super_admin" && input.nextRole !== "super_admin" && input.superAdminCount <= 1) {
+    return {
+      allowed: false,
+      code: "LAST_SUPER_ADMIN",
+      reason: "Cannot demote the last remaining super_admin in the workspace."
+    };
+  }
+  if (input.actorUserId === input.targetUserId && input.currentTargetRole === "super_admin" && input.nextRole !== "super_admin") {
+    return {
+      allowed: false,
+      code: "SELF_DEMOTION_BLOCKED",
+      reason: "For owner safety, assign another super_admin before stepping down."
+    };
+  }
+  return { allowed: true };
+}
+
+// server/lib/supabaseAuth.ts
 var ALLOWED_AI_ROLES = [
   "super_admin",
   "admin_trainer",
@@ -898,96 +991,116 @@ function extractBearerToken(req) {
   const token = match[1]?.trim() ?? "";
   return token.length > 20 ? token : null;
 }
-var ROLE_PRIORITY = {
-  super_admin: 4,
-  admin_trainer: 3,
-  team_member: 2,
-  student_viewer: 1
-};
-function isValidUserRole(value) {
-  return value === "super_admin" || value === "admin_trainer" || value === "team_member" || value === "student_viewer";
+function createUserScopedClient(url, anonKey, token) {
+  return createClient(url, anonKey, {
+    global: {
+      headers: {
+        Authorization: `Bearer ${token}`
+      }
+    },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false
+    }
+  });
+}
+async function verifyAuthenticatedWorkspaceSession(req) {
+  const { url, isValidUrl, anonKey } = getSupabasePublicEnv();
+  if (!isValidUrl || !url || anonKey.length <= 10) {
+    return {
+      ok: false,
+      status: 503,
+      code: "AUTH_UNCONFIGURED",
+      error: "Supabase authentication is not configured on the server."
+    };
+  }
+  const token = extractBearerToken(req);
+  if (!token) {
+    return {
+      ok: false,
+      status: 401,
+      code: "AUTH_REQUIRED",
+      error: "Authentication required. Please sign in with your Supabase account."
+    };
+  }
+  try {
+    const userClient = createUserScopedClient(url, anonKey, token);
+    const { data: userData, error: userError } = await userClient.auth.getUser(token);
+    if (userError || !userData?.user) {
+      return {
+        ok: false,
+        status: 401,
+        code: "INVALID_SESSION",
+        error: "Invalid or expired session token. Please sign in again."
+      };
+    }
+    const { data: membershipRows, error: membershipError } = await userClient.from("workspace_members").select("workspace_id, role").eq("user_id", userData.user.id).limit(20);
+    const resolved = resolveAuthoritativeRole(membershipRows, Boolean(membershipError));
+    const metadata = userData.user.user_metadata && typeof userData.user.user_metadata === "object" ? userData.user.user_metadata : null;
+    return {
+      ok: true,
+      userClient,
+      session: {
+        userId: userData.user.id,
+        email: userData.user.email ?? null,
+        fullName: typeof metadata?.full_name === "string" && metadata.full_name.trim().length > 0 ? metadata.full_name.trim() : null,
+        requestedAccountType: readRequestedAccountType(metadata),
+        ...resolved
+      }
+    };
+  } catch {
+    return {
+      ok: false,
+      status: 502,
+      code: "AUTH_SERVICE_ERROR",
+      error: "Unable to reach Supabase authentication service."
+    };
+  }
 }
 function requireWorkspaceRole(allowedRoles) {
   return async (req, res, next) => {
-    const { url, isValidUrl, anonKey } = getSupabasePublicEnv();
-    if (!isValidUrl || !url || anonKey.length <= 10) {
-      res.status(503).json({
-        error: "Supabase authentication is not configured on the server.",
-        code: "AUTH_UNCONFIGURED"
+    const verified = await verifyAuthenticatedWorkspaceSession(req);
+    if (!verified.ok) {
+      res.status(verified.status).json({
+        error: verified.error,
+        code: verified.code
       });
       return;
     }
-    const token = extractBearerToken(req);
-    if (!token) {
-      res.status(401).json({
-        error: "Authentication required. Please sign in with your Supabase account.",
-        code: "AUTH_REQUIRED"
-      });
-      return;
-    }
-    try {
-      const userClient = createClient(url, anonKey, {
-        global: {
-          headers: {
-            Authorization: `Bearer ${token}`
-          }
-        },
-        auth: {
-          persistSession: false,
-          autoRefreshToken: false
-        }
-      });
-      const { data: userData, error: userError } = await userClient.auth.getUser(token);
-      if (userError || !userData?.user) {
-        res.status(401).json({
-          error: "Invalid or expired session token. Please sign in again.",
-          code: "INVALID_SESSION"
-        });
-        return;
-      }
-      const { data: membershipRows, error: membershipError } = await userClient.from("workspace_members").select("workspace_id, role").eq("user_id", userData.user.id).limit(20);
-      if (membershipError) {
-        res.status(502).json({
-          error: "Unable to verify workspace membership.",
-          code: "MEMBERSHIP_LOOKUP_FAILED"
-        });
-        return;
-      }
-      const memberships = (membershipRows ?? []).filter(
-        (row) => typeof row?.workspace_id === "string" && isValidUserRole(row?.role)
-      ).map((row) => ({
-        workspaceId: row.workspace_id,
-        role: row.role
-      })).sort((a, b) => ROLE_PRIORITY[b.role] - ROLE_PRIORITY[a.role]);
-      if (memberships.length === 0) {
-        res.status(403).json({
-          error: "No workspace membership found for this account. Assign a workspace role in Supabase to use AI generation.",
-          code: "NO_WORKSPACE_MEMBERSHIP"
-        });
-        return;
-      }
-      const permittedMembership = memberships.find((m) => allowedRoles.includes(m.role));
-      if (!permittedMembership) {
-        res.status(403).json({
-          error: "Your workspace role does not allow AI generation. Required: team_member, admin_trainer, or super_admin.",
-          code: "ROLE_FORBIDDEN"
-        });
-        return;
-      }
-      req.workspaceUser = {
-        userId: userData.user.id,
-        email: userData.user.email ?? null,
-        workspaceId: permittedMembership.workspaceId,
-        role: permittedMembership.role,
-        memberships
-      };
-      next();
-    } catch {
+    const { session, userClient } = verified;
+    if (session.roleSource === "lookup_error") {
       res.status(502).json({
-        error: "Unable to reach Supabase authentication service.",
-        code: "AUTH_SERVICE_ERROR"
+        error: "Unable to verify workspace membership.",
+        code: "MEMBERSHIP_LOOKUP_FAILED"
       });
+      return;
     }
+    if (!session.hasMembership || session.memberships.length === 0) {
+      res.status(403).json({
+        error: "No workspace membership found for this account. Assign a workspace role in Supabase before accessing protected endpoints.",
+        code: "NO_WORKSPACE_MEMBERSHIP"
+      });
+      return;
+    }
+    const permittedMembership = session.memberships.find(
+      (m) => allowedRoles.includes(m.role)
+    );
+    if (!permittedMembership) {
+      res.status(403).json({
+        error: `Your workspace role (${session.role}) is not permitted for this action.`,
+        code: "ROLE_FORBIDDEN"
+      });
+      return;
+    }
+    req.workspaceUser = {
+      userId: session.userId,
+      email: session.email,
+      workspaceId: permittedMembership.workspaceId,
+      role: permittedMembership.role,
+      memberships: session.memberships
+    };
+    req.supabaseUserClient = userClient;
+    next();
   };
 }
 
@@ -1069,11 +1182,22 @@ function getGeminiClient() {
   }
   return cachedClient;
 }
+var SUPPORTED_AI_MODES = [
+  "hooks",
+  "facebook_ads",
+  "ctas",
+  "reels_story",
+  "visual_prompts",
+  "seo_keywords",
+  "seo_brief",
+  "email_sequence"
+];
 function getAiStatus() {
   return {
     configured: getConfiguredApiKey().length > 0,
     provider: "gemini",
-    model: getConfiguredModel()
+    model: getConfiguredModel(),
+    modes: [...SUPPORTED_AI_MODES]
   };
 }
 var TONE_GUIDE = {
@@ -1191,6 +1315,70 @@ function buildSchemaForMode(mode) {
         },
         required: ["summary", "items"]
       };
+    case "seo_keywords":
+      return {
+        type: "object",
+        properties: {
+          summary: { type: "string" },
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                keyword: { type: "string" },
+                cluster: { type: "string" },
+                intent: { type: "string" },
+                contentAngle: { type: "string" }
+              },
+              required: ["keyword", "cluster", "intent", "contentAngle"]
+            }
+          }
+        },
+        required: ["summary", "items"]
+      };
+    case "seo_brief":
+      return {
+        type: "object",
+        properties: {
+          summary: { type: "string" },
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                headingLevel: { type: "string" },
+                heading: { type: "string" },
+                keyPoints: { type: "string" },
+                targetKeyword: { type: "string" }
+              },
+              required: ["headingLevel", "heading", "keyPoints", "targetKeyword"]
+            }
+          }
+        },
+        required: ["summary", "items"]
+      };
+    case "email_sequence":
+      return {
+        type: "object",
+        properties: {
+          summary: { type: "string" },
+          items: {
+            type: "array",
+            items: {
+              type: "object",
+              properties: {
+                dayOffset: { type: "integer" },
+                stage: { type: "string" },
+                subject: { type: "string" },
+                previewText: { type: "string" },
+                goal: { type: "string" }
+              },
+              required: ["dayOffset", "stage", "subject", "previewText", "goal"]
+            }
+          }
+        },
+        required: ["summary", "items"]
+      };
   }
 }
 function buildModeTaskInstructions(mode, count) {
@@ -1205,6 +1393,12 @@ function buildModeTaskInstructions(mode, count) {
       return `Generate a cohesive vertical Reels/Shorts story script broken into exactly ${count} sequential beats (from 0-3s hook through proof/value to closing CTA). Provide natural spoken voiceover and concise onScreenText.`;
     case "visual_prompts":
       return `Generate a shot-by-shot visual production prompt sequence with exactly ${count} sequential shots suitable for vertical short-form video. Specify framing, cameraMotion, rich visualPrompt (subject, environment, lighting, composition), and audioCue.`;
+    case "seo_keywords":
+      return `Generate exactly ${count} qualitative keyword research ideas grouped by topic cluster and search intent (Informational, Commercial, Transactional, or Navigational). IMPORTANT: Do NOT invent or mention numeric search volumes, keyword difficulty scores, CPCs, or ranking guarantees.`;
+    case "seo_brief":
+      return `Generate a structured SEO content brief outline with exactly ${count} sequential sections using headingLevel (H1, H2, or H3), clear heading, actionable keyPoints to cover, and natural targetKeyword placement. Do NOT invent fake statistics or search volumes.`;
+    case "email_sequence":
+      return `Generate an email sequence plan with exactly ${count} ordered steps starting at dayOffset 0. Include stage (e.g., Welcome, Education, Proof, Offer, Follow-up), concise subject (under 55 characters, no spammy ALL CAPS), previewText (under 90 characters), and single clear goal.`;
   }
 }
 function extractErrorStatus(err) {
@@ -1375,7 +1569,16 @@ async function generateMarketingCopy(input) {
 
 // server/routes/aiRoutes.ts
 var aiGenerateSchema = z.object({
-  mode: z.enum(["hooks", "facebook_ads", "ctas", "reels_story", "visual_prompts"]),
+  mode: z.enum([
+    "hooks",
+    "facebook_ads",
+    "ctas",
+    "reels_story",
+    "visual_prompts",
+    "seo_keywords",
+    "seo_brief",
+    "email_sequence"
+  ]),
   product: z.string().trim().min(3, "Product/offer must be at least 3 characters.").max(300),
   audience: z.string().trim().min(3, "Target audience must be at least 3 characters.").max(250),
   tone: z.enum(["professional", "energetic", "empathetic", "urgent"]).default("professional"),
@@ -1433,6 +1636,193 @@ function createAiRouter() {
   return router;
 }
 
+// server/routes/workspaceRoutes.ts
+import { Router as Router2 } from "express";
+import { z as z2 } from "zod";
+var uuidSchema = z2.string().uuid();
+var roleUpdateBodySchema = z2.object({
+  role: z2.enum(["super_admin", "admin_trainer", "team_member", "student_viewer"]),
+  workspaceId: z2.string().uuid().optional()
+});
+var registrationPolicyCheckSchema = z2.object({
+  requestedAccountType: z2.unknown()
+});
+function createAuthRoleRouter() {
+  const router = Router2();
+  router.get("/session-role", async (req, res) => {
+    const verified = await verifyAuthenticatedWorkspaceSession(req);
+    if (!verified.ok) {
+      res.status(verified.status).json({
+        error: verified.error,
+        code: verified.code
+      });
+      return;
+    }
+    res.json({
+      userId: verified.session.userId,
+      email: verified.session.email,
+      fullName: verified.session.fullName,
+      role: verified.session.role,
+      roleSource: verified.session.roleSource,
+      hasMembership: verified.session.hasMembership,
+      workspaceId: verified.session.workspaceId,
+      memberships: verified.session.memberships,
+      requestedAccountType: verified.session.requestedAccountType
+    });
+  });
+  router.post("/validate-signup-type", (req, res) => {
+    const parsed = registrationPolicyCheckSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({
+        error: "Invalid account type request.",
+        code: "INVALID_ACCOUNT_TYPE"
+      });
+      return;
+    }
+    const safeType = parsePublicAccountType(parsed.data.requestedAccountType);
+    if (!safeType) {
+      res.status(400).json({
+        error: "Privileged roles cannot be requested during public registration. Choose team_member or student_viewer.",
+        code: "PRIVILEGED_ROLE_DISALLOWED"
+      });
+      return;
+    }
+    res.json({
+      allowed: true,
+      requestedAccountType: safeType,
+      grantsRoleImmediately: false
+    });
+  });
+  return router;
+}
+function createWorkspaceRouter() {
+  const router = Router2();
+  router.get(
+    "/members",
+    requireWorkspaceRole(ALL_WORKSPACE_ROLES),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const { data, error } = await client.from("workspace_members").select("workspace_id, user_id, role, invited_by, joined_at").eq("workspace_id", workspaceUser.workspaceId).order("joined_at", { ascending: true }).limit(100);
+      if (error) {
+        res.status(502).json({
+          error: "Unable to load workspace members.",
+          code: "MEMBERS_LOOKUP_FAILED"
+        });
+        return;
+      }
+      res.json({
+        workspaceId: workspaceUser.workspaceId,
+        currentRole: workspaceUser.role,
+        members: data ?? []
+      });
+    }
+  );
+  router.patch(
+    "/members/:userId/role",
+    requireWorkspaceRole(["super_admin"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const targetParsed = uuidSchema.safeParse(req.params.userId);
+      if (!targetParsed.success) {
+        res.status(400).json({ error: "Invalid target user ID.", code: "INVALID_USER_ID" });
+        return;
+      }
+      const bodyParsed = roleUpdateBodySchema.safeParse(req.body);
+      if (!bodyParsed.success) {
+        res.status(400).json({
+          error: "Invalid role update payload.",
+          code: "VALIDATION_ERROR",
+          details: bodyParsed.error.flatten().fieldErrors
+        });
+        return;
+      }
+      const targetUserId = targetParsed.data;
+      const nextRole = bodyParsed.data.role;
+      const requestedWorkspaceId = bodyParsed.data.workspaceId ?? workspaceUser.workspaceId;
+      const actorMembershipInTarget = workspaceUser.memberships.find(
+        (m) => m.workspaceId === requestedWorkspaceId
+      );
+      if (!actorMembershipInTarget || actorMembershipInTarget.role !== "super_admin") {
+        res.status(403).json({
+          error: "You must hold super_admin in the target workspace to manage member roles.",
+          code: "ROLE_FORBIDDEN"
+        });
+        return;
+      }
+      const { data: rosterRows, error: rosterError } = await client.from("workspace_members").select("user_id, role").eq("workspace_id", requestedWorkspaceId).limit(200);
+      if (rosterError || !rosterRows) {
+        res.status(502).json({
+          error: "Unable to verify current workspace roster.",
+          code: "ROSTER_LOOKUP_FAILED"
+        });
+        return;
+      }
+      const targetRow = rosterRows.find((r) => r.user_id === targetUserId);
+      if (!targetRow || !isValidWorkspaceRole(targetRow.role)) {
+        res.status(404).json({
+          error: "Member not found in this workspace.",
+          code: "MEMBER_NOT_FOUND"
+        });
+        return;
+      }
+      const superAdminCount = rosterRows.filter((r) => r.role === "super_admin").length;
+      const guard = canChangeMemberRole({
+        actorRole: actorMembershipInTarget.role,
+        actorUserId: workspaceUser.userId,
+        targetUserId,
+        currentTargetRole: targetRow.role,
+        nextRole,
+        superAdminCount
+      });
+      if (!guard.allowed) {
+        res.status(403).json({
+          error: guard.reason ?? "Role change is not allowed.",
+          code: guard.code ?? "ROLE_CHANGE_DENIED"
+        });
+        return;
+      }
+      const { data: updated, error: updateError } = await client.from("workspace_members").update({ role: nextRole }).eq("workspace_id", requestedWorkspaceId).eq("user_id", targetUserId).select("workspace_id, user_id, role, invited_by, joined_at").maybeSingle();
+      if (updateError) {
+        res.status(403).json({
+          error: updateError.message || "Role update denied by database policy.",
+          code: "ROLE_UPDATE_DENIED"
+        });
+        return;
+      }
+      if (!updated) {
+        res.status(403).json({
+          error: "Role update was rejected by workspace RLS policy.",
+          code: "ROLE_UPDATE_DENIED"
+        });
+        return;
+      }
+      await client.from("audit_events").insert({
+        workspace_id: requestedWorkspaceId,
+        actor_id: workspaceUser.userId,
+        action: "member.role_updated",
+        target_type: "workspace_member",
+        target_id: targetUserId,
+        metadata: {
+          previousRole: targetRow.role,
+          nextRole
+        }
+      });
+      res.json({ member: updated });
+    }
+  );
+  return router;
+}
+
 // server/app.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
@@ -1445,11 +1835,11 @@ var PHASE1_TABLES = [
   "audit_events"
 ];
 var PHASE2_TABLES = ["workspace_artifacts"];
-var toolQuerySchema = z2.object({
-  q: z2.string().max(120).optional().default(""),
-  category: z2.enum(["all", "web_dev", "marketing", "training"]).optional().default("all"),
-  phase: z2.enum(["all", "1", "2", "3"]).optional().default("all"),
-  role: z2.enum(["super_admin", "admin_trainer", "team_member", "student_viewer"]).optional().default("super_admin")
+var toolQuerySchema = z3.object({
+  q: z3.string().max(120).optional().default(""),
+  category: z3.enum(["all", "web_dev", "marketing", "training"]).optional().default("all"),
+  phase: z3.enum(["all", "1", "2", "3"]).optional().default("all"),
+  role: z3.enum(["super_admin", "admin_trainer", "team_member", "student_viewer"]).optional().default("super_admin")
 });
 function getSupabaseServerEnv() {
   const rawUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "";
@@ -1483,6 +1873,27 @@ function serveMigrationFile(filename, res) {
   }
   if (!fs.existsSync(targetFile)) {
     res.status(404).json({ error: "Migration file not found" });
+    return;
+  }
+  const sql = fs.readFileSync(targetFile, "utf8");
+  res.json({ filename, sql });
+}
+function resolveProposalsDir() {
+  const cwdCandidate = path.resolve(process.cwd(), "supabase", "proposals");
+  if (fs.existsSync(cwdCandidate)) {
+    return cwdCandidate;
+  }
+  return path.resolve(__dirname, "..", "supabase", "proposals");
+}
+function serveProposalFile(filename, res) {
+  const proposalsDir = resolveProposalsDir();
+  const targetFile = path.resolve(proposalsDir, filename);
+  if (!targetFile.startsWith(proposalsDir + path.sep)) {
+    res.status(403).json({ error: "Access denied" });
+    return;
+  }
+  if (!fs.existsSync(targetFile)) {
+    res.status(404).json({ error: "Proposal file not found" });
     return;
   }
   const sql = fs.readFileSync(targetFile, "utf8");
@@ -1711,6 +2122,17 @@ function createApp() {
   app2.get("/api/migrations/phase2", (_req, res) => {
     serveMigrationFile("002_phase2_workspace_artifacts.sql", res);
   });
+  app2.get("/api/migrations/phase3", (_req, res) => {
+    serveMigrationFile("003_phase3_workspace_bootstrap_proposal.sql", res);
+  });
+  app2.get("/api/migrations/owner-proposal", (_req, res) => {
+    serveProposalFile("004_owner_provisioning_and_onboarding.sql", res);
+  });
+  app2.get("/api/migrations/trainer-directory-proposal", (_req, res) => {
+    serveProposalFile("005_trainer_signoff_and_member_display_proposal.sql", res);
+  });
+  app2.use("/api/auth", createAuthRoleRouter());
+  app2.use("/api/workspace", createWorkspaceRouter());
   app2.use("/api/ai", createAiRouter());
   app2.all("/api/*", (_req, res) => {
     res.status(404).json({ error: "API route not found" });

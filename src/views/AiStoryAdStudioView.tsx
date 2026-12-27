@@ -12,8 +12,10 @@ import { useI18n } from '../i18n/I18nContext';
 import {
   getActiveSessionAccessToken,
   saveWorkspaceArtifact,
+  type WorkspaceArtifactRow,
 } from '../lib/supabase/artifacts';
 import type { Json } from '../lib/supabase/types';
+import { copyTextToClipboard } from '../utils/clipboard';
 import type { StructuredReport } from '../utils/exportEngine';
 import { Button } from '../components/ui/Button';
 import { ExportToolbar } from '../components/export/ExportToolbar';
@@ -46,6 +48,8 @@ interface AiGenerationResult {
 
 interface AiStoryAdStudioViewProps {
   onOpenAuthModal: () => void;
+  loadedArtifact?: WorkspaceArtifactRow | null;
+  onClearLoadedArtifact?: () => void;
 }
 
 const MODES: readonly AiCopyMode[] = [
@@ -71,7 +75,11 @@ function asText(value: unknown): string {
   return '';
 }
 
-export function AiStoryAdStudioView({ onOpenAuthModal }: AiStoryAdStudioViewProps) {
+export function AiStoryAdStudioView({
+  onOpenAuthModal,
+  loadedArtifact,
+  onClearLoadedArtifact,
+}: AiStoryAdStudioViewProps) {
   const { t, locale } = useI18n();
   const { user, activeRole, can } = useAuth();
   const roleAllowed = can('tools:marketing') || can('tools:web_dev');
@@ -91,10 +99,40 @@ export function AiStoryAdStudioView({ onOpenAuthModal }: AiStoryAdStudioViewProp
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [result, setResult] = useState<AiGenerationResult | null>(null);
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null);
+  const [copyError, setCopyError] = useState<string | null>(null);
 
   useEffect(() => {
     setOutputLang(locale);
   }, [locale]);
+
+  useEffect(() => {
+    if (!loadedArtifact || loadedArtifact.artifact_type !== 'ai_copy') return;
+    const payload = loadedArtifact.payload as Record<string, unknown> | null;
+    if (!payload || typeof payload !== 'object') return;
+    const loadedMode = typeof payload.mode === 'string' && MODES.includes(payload.mode as AiCopyMode)
+      ? (payload.mode as AiCopyMode)
+      : 'hooks';
+    setMode(loadedMode);
+    if (typeof payload.product === 'string') setProduct(payload.product);
+    if (typeof payload.audience === 'string') setAudience(payload.audience);
+    if (typeof payload.tone === 'string' && TONES.includes(payload.tone as AiTone)) {
+      setTone(payload.tone as AiTone);
+    }
+    if (Array.isArray(payload.items)) {
+      setResult({
+        mode: loadedMode,
+        model: typeof payload.model === 'string' ? payload.model : 'saved-artifact',
+        language: loadedArtifact.locale === 'bn' ? 'bn' : 'en',
+        summary: typeof payload.summary === 'string' ? payload.summary : '',
+        items: payload.items as Record<string, unknown>[],
+        generatedAt:
+          typeof payload.generatedAt === 'string'
+            ? payload.generatedAt
+            : loadedArtifact.updated_at,
+      });
+    }
+    onClearLoadedArtifact?.();
+  }, [loadedArtifact, onClearLoadedArtifact]);
 
   useEffect(() => {
     let active = true;
@@ -120,18 +158,27 @@ export function AiStoryAdStudioView({ onOpenAuthModal }: AiStoryAdStudioViewProp
 
   const canGenerateLive = Boolean(user) && roleAllowed && aiStatus?.configured === true;
 
-  const handleCopyItem = useCallback(async (idx: number, item: Record<string, unknown>) => {
-    try {
-      await navigator.clipboard.writeText(itemToCopyText(item));
-      setCopiedIndex(idx);
-      window.setTimeout(() => setCopiedIndex(null), 2000);
-    } catch {
-      // Clipboard unavailable in restricted environments
-    }
-  }, []);
+  const handleCopyItem = useCallback(
+    async (idx: number, item: Record<string, unknown>) => {
+      setCopyError(null);
+      const res = await copyTextToClipboard(itemToCopyText(item));
+      if (res.ok) {
+        setCopiedIndex(idx);
+        window.setTimeout(() => setCopiedIndex((prev) => (prev === idx ? null : prev)), 2000);
+      } else {
+        setCopyError(
+          locale === 'bn'
+            ? 'ক্লিপবোর্ডে কপি করা যায়নি। অনুগ্রহ করে ম্যানুয়ালি কপি করুন।'
+            : 'Could not copy to clipboard. Please copy manually.'
+        );
+      }
+    },
+    [locale]
+  );
 
   const handleGenerate = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (generating) return;
     setErrorMsg(null);
 
     if (product.trim().length < 3 || audience.trim().length < 3) {
@@ -579,6 +626,11 @@ export function AiStoryAdStudioView({ onOpenAuthModal }: AiStoryAdStudioViewProp
                   jsonPayload={() => result}
                   onSave={handleSave}
                 />
+                {copyError && (
+                  <p role="alert" className="text-xs text-[#B91C1C]">
+                    {copyError}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-3">

@@ -1,9 +1,10 @@
-import { ArrowRight, Code2, GraduationCap, Pin, Search, TrendingUp } from 'lucide-react';
+import { ArrowRight, Clock, Code2, GraduationCap, Pin, Search, TrendingUp } from 'lucide-react';
 import { TOOL_CATEGORIES_ORDER, TOOL_CATEGORY_META, TOOL_REGISTRY } from '../config/toolRegistry';
 import { ROLE_DEFINITIONS } from '../config/roles';
 import { useAuth } from '../lib/auth/AuthContext';
 import { useI18n } from '../i18n/I18nContext';
 import { canRoleAccessTool, filterTools, summarizeToolRegistry } from '../utils/toolFilters';
+import { readRecentTools } from '../utils/storage';
 import type { WorkspaceViewId } from '../types/navigation';
 import type { ToolCategory, ToolDescriptor, ToolFilterCriteria } from '../types/tools';
 import type { DisplayDensity } from '../lib/useWorkspacePreferences';
@@ -41,6 +42,16 @@ export function DashboardView({
   const summary = summarizeToolRegistry(TOOL_REGISTRY, activeRole);
   const filteredTools = filterTools(TOOL_REGISTRY, criteria, activeRole, pinnedToolIds);
   const pinnedTools = TOOL_REGISTRY.filter((tool) => pinnedToolIds.includes(tool.id));
+  const recentEntries = readRecentTools();
+  const recentTools = recentEntries
+    .map((entry) => ({
+      entry,
+      tool: TOOL_REGISTRY.find((tool) => tool.viewId === entry.viewId),
+    }))
+    .filter((item): item is { entry: (typeof recentEntries)[number]; tool: ToolDescriptor } =>
+      Boolean(item.tool)
+    )
+    .slice(0, 4);
   const activeRoleDef = ROLE_DEFINITIONS[activeRole];
 
   const trackIcon = (cat: ToolCategory) => {
@@ -203,6 +214,31 @@ export function DashboardView({
           </div>
         )}
       </section>
+
+      {/* Recently Opened (real localStorage usage history) */}
+      {recentTools.length > 0 && (
+        <section className="space-y-3" aria-label={t.dashboard.recentSectionTitle}>
+          <h2 className="text-sm font-semibold text-[#0F172A] inline-flex items-center gap-2">
+            <Clock className="w-3.5 h-3.5 text-[#475569]" aria-hidden="true" />
+            <span>{t.dashboard.recentSectionTitle}</span>
+          </h2>
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+            {recentTools.map(({ entry, tool }) => (
+              <button
+                key={tool.id}
+                type="button"
+                onClick={() => onSelectTool(tool)}
+                className="text-left p-3.5 bg-white border border-[#E2E8F0] rounded-xl hover:border-[#CBD5E1] transition-colors cursor-pointer"
+              >
+                <p className="text-sm font-medium text-[#0F172A] truncate">{pick(tool.name)}</p>
+                <p className="text-xs text-[#64748B] mt-1 tabular-nums">
+                  {entry.count}× · {new Date(entry.openedAt).toLocaleDateString()}
+                </p>
+              </button>
+            ))}
+          </div>
+        </section>
+      )}
 
       {/* Full Modular Tool Registry */}
       <section className="space-y-4">

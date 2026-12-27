@@ -8,7 +8,15 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { hasPermission, ROLE_DEFINITIONS } from '../../config/roles';
+import { hasPermission } from '../../config/roles';
+import {
+  ALL_WORKSPACE_ROLES,
+  parsePublicAccountType,
+  readRequestedAccountType,
+  resolveAuthoritativeRole,
+  type PublicAccountType,
+  type RoleSource,
+} from '../../utils/rolePolicy';
 import { getSupabaseBrowserClient, isSupabaseClientConfigured } from '../supabase/client';
 import {
   createCrossTabAuthSync,
@@ -24,18 +32,11 @@ import type {
 
 const ROLE_PREVIEW_KEY = 'master_toolkit_preview_role_v1';
 
-const VALID_ROLES: readonly UserRole[] = [
-  'super_admin',
-  'admin_trainer',
-  'team_member',
-  'student_viewer',
-];
-
 function readInitialPreviewRole(): UserRole {
   if (typeof window === 'undefined') return 'super_admin';
   try {
     const saved = window.localStorage.getItem(ROLE_PREVIEW_KEY);
-    if (saved && VALID_ROLES.includes(saved as UserRole)) {
+    if (saved && ALL_WORKSPACE_ROLES.includes(saved as UserRole)) {
       return saved as UserRole;
     }
   } catch {
@@ -44,14 +45,9 @@ function readInitialPreviewRole(): UserRole {
   return 'super_admin';
 }
 
-function resolveHighestRole(roles: readonly UserRole[]): UserRole {
-  let highest: UserRole = 'student_viewer';
-  for (const r of roles) {
-    if (ROLE_DEFINITIONS[r] && ROLE_DEFINITIONS[r].level > ROLE_DEFINITIONS[highest].level) {
-      highest = r;
-    }
-  }
-  return highest;
+export interface SignUpOptions {
+  fullName?: string;
+  accountType?: PublicAccountType;
 }
 
 interface AuthResult {
@@ -67,15 +63,28 @@ interface AuthContextValue {
   activeRole: UserRole;
   isPreviewMode: boolean;
   previewRole: UserRole;
-  roleSource: 'database' | 'default_unassigned' | 'preview';
+  roleSource: RoleSource;
+  hasWorkspaceMembership: boolean;
+  requestedAccountType: PublicAccountType | null;
+  roleLookupError: string | null;
+  isRecoveryMode: boolean;
+  clearRecoveryMode: () => void;
   setPreviewRole: (role: UserRole) => void;
   can: (permission: Permission) => boolean;
   health: BackendHealthStatus | null;
   healthLoading: boolean;
   supabaseReady: boolean;
   refreshHealth: () => Promise<void>;
+  refreshRole: () => Promise<void>;
   signInWithEmail: (email: string, password: string) => Promise<AuthResult>;
-  signUpWithEmail: (email: string, password: string) => Promise<AuthResult>;
+  signUpWithEmail: (
+    email: string,
+    password: string,
+    options?: SignUpOptions
+  ) => Promise<AuthResult>;
+  requestPasswordReset: (email: string) => Promise<AuthResult>;
+  updatePassword: (newPassword: string) => Promise<AuthResult>;
+  updateProfileDisplayName: (fullName: string) => Promise<AuthResult>;
   signOut: () => Promise<void>;
 }
 
@@ -84,9 +93,14 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<AuthSessionUser | null>(null);
   const [authLoading, setAuthLoading] = useState(true);
-  const [roleSource, setRoleSource] = useState<'database' | 'default_unassigned' | 'preview'>(
-    'preview'
-  );
+  const [roleSource, setRoleSource] = useState<RoleSource>('preview');
+  const [hasWorkspaceMembership, setHasWorkspaceMembership] = useState(false);
+  const [requestedAccountType, setRequestedAccountType] = useState<PublicAccountType | null>(null);
+  const [roleLookupError, setRoleLookupError] = useState<string | null>(null);
+  const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(() => {
+    if (typeof window === 'undefined') return false;
+    return /(?:^#|&|\?)type=recovery(?:&|$)/i.test(window.location.hash);
+  });
   const [previewRole, setPreviewRoleState] = useState<UserRole>(readInitialPreviewRole);
   const [health, setHealth] = useState<BackendHealthStatus | null>(null);
   const [healthLoading, setHealthLoading] = useState(true);
@@ -122,27 +136,35 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       id: string;
       email?: string;
       user_metadata?: Record<string, unknown>;
-    }): Promise<{ user: AuthSessionUser; source: 'database' | 'default_unassigned' }> => {
+    }): Promise<{
+      user: AuthSessionUser;
+      source: Exclude<RoleSource, 'preview'>;
+      hasMembership: boolean;
+      requestedType: PublicAccountType | null;
+      lookupError: string | null;
+    }> => {
       const client = getSupabaseBrowserClient();
-      let resolvedRole: UserRole = 'student_viewer';
-      let source: 'database' | 'default_unassigned' = 'default_unassigned';
+      let membershipRows: Array<{ workspace_id: string; role: UserRole }> | null = null;
+      let lookupError: string | null = null;
 
       if (client) {
         const { data, error } = await client
           .from('workspace_members')
-          .select('role')
-          .eq('user_id', authUser.id);
+          .select('workspace_id, role')
+          .eq('user_id', authUser.id)
+          .limit(20);
 
-        if (!error && Array.isArray(data) && data.length > 0) {
-          const validRoles = data
-            .map((row) => row.role)
-            .filter((r): r is UserRole => VALID_ROLES.includes(r));
-          if (validRoles.length > 0) {
-            resolvedRole = resolveHighestRole(validRoles);
-            source = 'database';
-          }
+        if (error) {
+          lookupError = error.message;
+        } else if (Array.isArray(data)) {
+          membershipRows = data;
         }
+      } else {
+        lookupError = 'Supabase client is not configured.';
       }
+
+      const resolved = resolveAuthoritativeRole(membershipRows, Boolean(lookupError));
+      const requestedType = readRequestedAccountType(authUser.user_metadata ?? null);
 
       return {
         user: {
@@ -153,9 +175,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             authUser.user_metadata.full_name.trim().length > 0
               ? authUser.user_metadata.full_name.trim()
               : null,
-          role: resolvedRole,
+          role: resolved.role,
         },
-        source,
+        source: resolved.roleSource,
+        hasMembership: resolved.hasMembership,
+        requestedType,
+        lookupError,
       };
     },
     []
@@ -169,6 +194,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lastSyncedUserIdRef.current = null;
       setUser(null);
       setRoleSource('preview');
+      setHasWorkspaceMembership(false);
+      setRequestedAccountType(null);
+      setRoleLookupError(null);
     };
 
     const applyVerifiedUser = async (authUser: {
@@ -181,6 +209,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lastSyncedUserIdRef.current = hydrated.user.id;
       setUser(hydrated.user);
       setRoleSource(hydrated.source);
+      setHasWorkspaceMembership(hydrated.hasMembership);
+      setRequestedAccountType(hydrated.requestedType);
+      setRoleLookupError(hydrated.lookupError);
     };
 
     const syncSessionFromClient = async (signalType?: AuthSyncSignalType) => {
@@ -271,9 +302,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const { data: subscription } = client.auth.onAuthStateChange((event, session) => {
       if (!active) return;
+      if (event === 'PASSWORD_RECOVERY') {
+        setIsRecoveryMode(true);
+      }
       if (session?.user) {
         void applyVerifiedUser(session.user);
       } else if (event === 'SIGNED_OUT') {
+        setIsRecoveryMode(false);
         applyClearedSession();
       }
     });
@@ -294,6 +329,28 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       // Ignore storage access errors
     }
   }, []);
+
+  const refreshRole = useCallback(async () => {
+    const client = getSupabaseBrowserClient();
+    if (!client) return;
+    const { data, error } = await client.auth.getUser();
+    if (error || !data.user) {
+      lastSyncedUserIdRef.current = null;
+      setUser(null);
+      setRoleSource('preview');
+      setHasWorkspaceMembership(false);
+      setRequestedAccountType(null);
+      setRoleLookupError(null);
+      return;
+    }
+    const hydrated = await hydrateUserRole(data.user);
+    lastSyncedUserIdRef.current = hydrated.user.id;
+    setUser(hydrated.user);
+    setRoleSource(hydrated.source);
+    setHasWorkspaceMembership(hydrated.hasMembership);
+    setRequestedAccountType(hydrated.requestedType);
+    setRoleLookupError(hydrated.lookupError);
+  }, [hydrateUserRole]);
 
   const signInWithEmail = useCallback(
     async (email: string, password: string): Promise<AuthResult> => {
@@ -316,6 +373,9 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         lastSyncedUserIdRef.current = hydrated.user.id;
         setUser(hydrated.user);
         setRoleSource(hydrated.source);
+        setHasWorkspaceMembership(hydrated.hasMembership);
+        setRequestedAccountType(hydrated.requestedType);
+        setRoleLookupError(hydrated.lookupError);
       }
       authSyncRef.current?.publish('session_changed');
       return { ok: true };
@@ -324,7 +384,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   );
 
   const signUpWithEmail = useCallback(
-    async (email: string, password: string): Promise<AuthResult> => {
+    async (
+      email: string,
+      password: string,
+      options?: SignUpOptions
+    ): Promise<AuthResult> => {
       const client = getSupabaseBrowserClient();
       if (!client) {
         return {
@@ -333,9 +397,31 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         };
       }
 
+      // Public registration strictly permits ONLY non-privileged account type preferences.
+      // Privileged roles ('super_admin', 'admin_trainer') can NEVER be submitted or granted here.
+      const requestedType =
+        options?.accountType === undefined
+          ? 'team_member'
+          : parsePublicAccountType(options.accountType);
+
+      if (!requestedType) {
+        return {
+          ok: false,
+          error:
+            'Privileged roles cannot be requested during public registration. Choose Team Member or Student / Viewer.',
+        };
+      }
+
+      const trimmedName = (options?.fullName ?? '').trim().slice(0, 100);
       const { data, error } = await client.auth.signUp({
         email: email.trim(),
         password,
+        options: {
+          data: {
+            full_name: trimmedName,
+            requested_account_type: requestedType,
+          },
+        },
       });
       if (error) {
         const alreadyRegistered = /already registered|already exists|user already/i.test(
@@ -376,10 +462,79 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       lastSyncedUserIdRef.current = hydrated.user.id;
       setUser(hydrated.user);
       setRoleSource(hydrated.source);
+      setHasWorkspaceMembership(hydrated.hasMembership);
+      setRequestedAccountType(hydrated.requestedType);
+      setRoleLookupError(hydrated.lookupError);
       authSyncRef.current?.publish('session_changed');
       return { ok: true };
     },
     [hydrateUserRole]
+  );
+
+  const clearRecoveryMode = useCallback(() => {
+    setIsRecoveryMode(false);
+  }, []);
+
+  const requestPasswordReset = useCallback(async (email: string): Promise<AuthResult> => {
+    const client = getSupabaseBrowserClient();
+    if (!client) {
+      return {
+        ok: false,
+        error: 'Supabase Auth environment variables are not configured yet.',
+      };
+    }
+    const redirectTo =
+      typeof window !== 'undefined' ? `${window.location.origin}/` : undefined;
+    const { error } = await client.auth.resetPasswordForEmail(email.trim(), {
+      redirectTo,
+    });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    return { ok: true };
+  }, []);
+
+  const updatePassword = useCallback(async (newPassword: string): Promise<AuthResult> => {
+    const client = getSupabaseBrowserClient();
+    if (!client) {
+      return {
+        ok: false,
+        error: 'Supabase Auth environment variables are not configured yet.',
+      };
+    }
+    const { error } = await client.auth.updateUser({ password: newPassword });
+    if (error) {
+      return { ok: false, error: error.message };
+    }
+    setIsRecoveryMode(false);
+    return { ok: true };
+  }, []);
+
+  const updateProfileDisplayName = useCallback(
+    async (fullName: string): Promise<AuthResult> => {
+      const client = getSupabaseBrowserClient();
+      if (!client) {
+        return {
+          ok: false,
+          error: 'Supabase Auth environment variables are not configured yet.',
+        };
+      }
+      const trimmed = fullName.trim().slice(0, 100);
+      // Only updates non-privileged display metadata (full_name); never modifies roles.
+      const { data, error } = await client.auth.updateUser({
+        data: { full_name: trimmed },
+      });
+      if (error) {
+        return { ok: false, error: error.message };
+      }
+      if (data.user) {
+        setUser((prev) =>
+          prev ? { ...prev, fullName: trimmed.length > 0 ? trimmed : null } : prev
+        );
+      }
+      return { ok: true };
+    },
+    []
   );
 
   const signOut = useCallback(async () => {
@@ -390,6 +545,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     lastSyncedUserIdRef.current = null;
     setUser(null);
     setRoleSource('preview');
+    setHasWorkspaceMembership(false);
+    setRequestedAccountType(null);
+    setRoleLookupError(null);
+    setIsRecoveryMode(false);
     authSyncRef.current?.publish('signed_out');
   }, []);
 
@@ -409,14 +568,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isPreviewMode,
       previewRole,
       roleSource,
+      hasWorkspaceMembership,
+      requestedAccountType,
+      roleLookupError,
+      isRecoveryMode,
+      clearRecoveryMode,
       setPreviewRole,
       can,
       health,
       healthLoading,
       supabaseReady,
       refreshHealth,
+      refreshRole,
       signInWithEmail,
       signUpWithEmail,
+      requestPasswordReset,
+      updatePassword,
+      updateProfileDisplayName,
       signOut,
     }),
     [
@@ -426,14 +594,23 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       isPreviewMode,
       previewRole,
       roleSource,
+      hasWorkspaceMembership,
+      requestedAccountType,
+      roleLookupError,
+      isRecoveryMode,
+      clearRecoveryMode,
       setPreviewRole,
       can,
       health,
       healthLoading,
       supabaseReady,
       refreshHealth,
+      refreshRole,
       signInWithEmail,
       signUpWithEmail,
+      requestPasswordReset,
+      updatePassword,
+      updateProfileDisplayName,
       signOut,
     ]
   );

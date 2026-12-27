@@ -26,16 +26,82 @@ test('processJsonText pretty-prints, sorts keys, and reports syntax errors with 
   assert.ok(invalid.error?.message);
 });
 
-test('calculateCssClamp produces valid responsive clamp() and rejects invalid viewport bounds', () => {
-  const res = calculateCssClamp({
-    minPx: 16,
-    maxPx: 32,
+test('calculateCssClamp produces accurate clamp() expressions for positive, negative, zero, and inverse intercepts', () => {
+  const evalClampPx = (cssValue: string, vwPx: number, rootPx = 16): number => {
+    const match = cssValue.match(/^clamp\(([-0-9.]+)rem,\s*([-0-9.]+)rem\s*([+-])\s*([-0-9.]+)vw,\s*([-0-9.]+)rem\)$/);
+    assert.ok(match, `Unexpected clamp() format: ${cssValue}`);
+    const [, minR, interceptR, op, vwCoeff, maxR] = match;
+    const raw =
+      Number(interceptR) * rootPx +
+      (op === '-' ? -1 : 1) * Number(vwCoeff) * (vwPx / 100);
+    return Math.min(Number(maxR) * rootPx, Math.max(Number(minR) * rootPx, raw));
+  };
+
+  // Positive intercept (default desktop/mobile heading range)
+  const positive = calculateCssClamp({
+    minPx: 18,
+    maxPx: 36,
     minViewportPx: 360,
     maxViewportPx: 1280,
+    rootFontPx: 16,
   });
-  assert.equal(res.ok, true);
-  assert.match(res.cssValue, /^clamp\(1rem, .+, 2rem\)$/);
-  assert.match(res.declaration, /^font-size: clamp\(/);
+  assert.equal(positive.ok, true);
+  assert.equal(positive.cssValue, 'clamp(1.125rem, 0.6848rem + 1.9565vw, 2.25rem)');
+  assert.ok(Math.abs(evalClampPx(positive.cssValue, 360) - 18) < 0.05);
+  assert.ok(Math.abs(evalClampPx(positive.cssValue, 1280) - 36) < 0.05);
+
+  // Negative intercept (steep fluid scaling: MUST use '+' before vw term)
+  const negative = calculateCssClamp({
+    minPx: 20,
+    maxPx: 60,
+    minViewportPx: 400,
+    maxViewportPx: 1000,
+    rootFontPx: 16,
+  });
+  assert.equal(negative.ok, true);
+  assert.ok(negative.interceptRem < 0);
+  assert.equal(negative.cssValue, 'clamp(1.25rem, -0.4167rem + 6.6667vw, 3.75rem)');
+  assert.ok(Math.abs(evalClampPx(negative.cssValue, 400) - 20) < 0.05);
+  assert.ok(Math.abs(evalClampPx(negative.cssValue, 700) - 40) < 0.05);
+  assert.ok(Math.abs(evalClampPx(negative.cssValue, 1000) - 60) < 0.05);
+
+  // Realistic hero display title with negative intercept (36px @ 640px -> 96px @ 1280px)
+  const hero = calculateCssClamp({
+    minPx: 36,
+    maxPx: 96,
+    minViewportPx: 640,
+    maxViewportPx: 1280,
+    rootFontPx: 16,
+  });
+  assert.equal(hero.ok, true);
+  assert.ok(hero.interceptRem < 0);
+  assert.equal(hero.cssValue, 'clamp(2.25rem, -1.5rem + 9.375vw, 6rem)');
+  assert.ok(Math.abs(evalClampPx(hero.cssValue, 640) - 36) < 0.05);
+  assert.ok(Math.abs(evalClampPx(hero.cssValue, 1280) - 96) < 0.05);
+
+  // Zero intercept (never emits -0rem)
+  const zeroIntercept = calculateCssClamp({
+    minPx: 16,
+    maxPx: 32,
+    minViewportPx: 320,
+    maxViewportPx: 640,
+    rootFontPx: 16,
+  });
+  assert.equal(zeroIntercept.ok, true);
+  assert.equal(zeroIntercept.cssValue, 'clamp(1rem, 0rem + 5vw, 2rem)');
+
+  // Inverse slope (shrinking value across wider viewports)
+  const inverse = calculateCssClamp({
+    minPx: 32,
+    maxPx: 16,
+    minViewportPx: 360,
+    maxViewportPx: 1280,
+    rootFontPx: 16,
+  });
+  assert.equal(inverse.ok, true);
+  assert.equal(inverse.cssValue, 'clamp(1rem, 2.3913rem - 1.7391vw, 2rem)');
+  assert.ok(Math.abs(evalClampPx(inverse.cssValue, 360) - 32) < 0.05);
+  assert.ok(Math.abs(evalClampPx(inverse.cssValue, 1280) - 16) < 0.05);
 
   const bad = calculateCssClamp({
     minPx: 16,
@@ -158,4 +224,94 @@ test('artifactRowToStructuredReport populates section.body so CSV/TXT exports ne
     },
   });
   assert.equal(woo.sections[0]?.table?.rows[0]?.[0], 'SKU-1');
+});
+
+test('artifactRowToStructuredReport formats current SeoAuditView payloads and preserves legacy seo_audit compatibility', () => {
+  // Current SeoAuditView saved payload shape
+  const current = artifactRowToStructuredReport({
+    title: 'Acme Store — SEO Audit',
+    artifact_type: 'seo_audit',
+    locale: 'en',
+    updated_at: '2026-12-27T07:00:00Z',
+    payload: {
+      clientName: 'Acme Store',
+      meta: {
+        pageUrl: 'https://acme.example/shop',
+        metaTitle: 'Acme Shop — Quality Goods',
+        metaDescription: 'Browse curated everyday essentials with fast shipping.',
+        robots: 'index, follow',
+      },
+      statuses: {
+        'page-h1-single': 'pass',
+        'cro-primary-cta': 'needs_fix',
+        'custom-check-1': 'pass',
+      },
+      notes: {
+        'page-h1-single': 'Verified on homepage.',
+        'cro-primary-cta': 'Increase contrast above the fold.',
+      },
+      scores: {
+        overall: { scorePercent: 62, passedCount: 1, needsFixCount: 1, applicableCount: 17 },
+        page_audit: { scorePercent: 80, passedCount: 1, needsFixCount: 0, applicableCount: 6 },
+        cro: { scorePercent: 40, passedCount: 0, needsFixCount: 1, applicableCount: 5 },
+        technical: { scorePercent: 60, passedCount: 0, needsFixCount: 0, applicableCount: 6 },
+      },
+    },
+  });
+
+  assert.equal(current.clientName, 'Acme Store');
+  assert.match(current.executiveSummary ?? '', /62%/);
+  const currentCsv = reportToCsvString(current);
+  const currentTxt = reportToPlainText(current);
+  assert.match(currentTxt, /Meta & URL Details/);
+  assert.match(currentTxt, /https:\/\/acme\.example\/shop/);
+  assert.match(currentTxt, /Readiness Score Summary/);
+  assert.match(currentTxt, /Single clear H1 matching search intent/);
+  assert.match(currentTxt, /Increase contrast above the fold\./);
+  assert.match(currentTxt, /custom-check-1/);
+  assert.doesNotMatch(currentCsv, /\{"pageUrl"/);
+  assert.doesNotMatch(currentCsv, /\{"scorePercent"/);
+  assert.doesNotMatch(currentTxt, /\{"page-h1-single"/);
+
+  // Bangla localization support for current SeoAuditView payload
+  const bnReport = artifactRowToStructuredReport({
+    title: 'বাংলা এসইও অডিট',
+    artifact_type: 'seo_audit',
+    locale: 'bn',
+    updated_at: '2026-12-27T07:00:00Z',
+    payload: {
+      meta: { metaTitle: 'বাংলা শিরোনাম' },
+      statuses: { 'page-h1-single': 'pass' },
+      notes: {},
+      scores: { overall: { scorePercent: 100, passedCount: 1, needsFixCount: 0, applicableCount: 1 } },
+    },
+  });
+  const bnTxt = reportToPlainText(bnReport);
+  assert.match(bnTxt, /মেটা ও URL তথ্য/);
+  assert.match(bnTxt, /পাস/);
+
+  // Legacy flat seo_audit payload format
+  const legacy = artifactRowToStructuredReport({
+    title: 'Legacy Audit',
+    artifact_type: 'seo_audit',
+    locale: 'en',
+    updated_at: '2026-01-15T10:00:00Z',
+    payload: {
+      clientName: 'Old Client',
+      pageUrl: 'https://legacy.example',
+      metaTitle: 'Legacy Title',
+      overallScore: 78,
+      notes: 'Executive summary string note.',
+      checklist: [
+        { label: 'HTTPS enabled', status: 'pass', note: 'Valid TLS cert' },
+      ],
+    },
+  });
+  const legacyTxt = reportToPlainText(legacy);
+  assert.equal(legacy.clientName, 'Old Client');
+  assert.equal(legacy.executiveSummary, 'Executive summary string note.');
+  assert.match(legacyTxt, /https:\/\/legacy\.example/);
+  assert.match(legacyTxt, /Overall score: 78%/);
+  assert.match(legacyTxt, /HTTPS enabled/);
+  assert.match(legacyTxt, /Valid TLS cert/);
 });

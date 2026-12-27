@@ -92,26 +92,54 @@ export function reportToPlainText(report: StructuredReport): string {
 }
 
 export function reportToCsvString(report: StructuredReport): string {
-  const headers = ['Section', 'Item / Column 1', 'Detail / Column 2', 'Extra'];
+  let maxTableCols = 2;
+  for (const section of report.sections) {
+    if (section.table) {
+      if (section.table.headers.length > maxTableCols) {
+        maxTableCols = section.table.headers.length;
+      }
+      for (const r of section.table.rows) {
+        if (r.length > maxTableCols) {
+          maxTableCols = r.length;
+        }
+      }
+    }
+  }
+
+  const headers = [
+    'Section',
+    ...Array.from({ length: maxTableCols }, (_, idx) => {
+      if (idx === 0) return 'Item / Column 1';
+      if (idx === 1) return 'Detail / Column 2';
+      return `Column ${idx + 1}`;
+    }),
+  ];
+
+  const padRow = (cells: string[]): string[] => {
+    const out = cells.slice(0, maxTableCols + 1);
+    while (out.length < maxTableCols + 1) out.push('');
+    return out;
+  };
+
   const rows: string[][] = [];
 
   if (report.executiveSummary) {
-    rows.push(['Executive Summary', report.title, report.executiveSummary, report.clientName ?? '']);
+    rows.push(padRow(['Executive Summary', report.title, report.executiveSummary, report.clientName ?? '']));
   }
 
   for (const section of report.sections) {
     if (section.body) {
-      rows.push([section.heading, 'Summary', section.body, '']);
+      rows.push(padRow([section.heading, 'Summary', section.body]));
     }
     if (section.bullets?.length) {
       for (const b of section.bullets) {
-        rows.push([section.heading, 'Item', b, '']);
+        rows.push(padRow([section.heading, 'Item', b]));
       }
     }
     if (section.table) {
-      rows.push([section.heading, ...section.table.headers.slice(0, 3)]);
+      rows.push(padRow([section.heading, ...section.table.headers]));
       for (const r of section.table.rows) {
-        rows.push([section.heading, r[0] ?? '', r[1] ?? '', r.slice(2).join(' | ')]);
+        rows.push(padRow([section.heading, ...r]));
       }
     }
   }

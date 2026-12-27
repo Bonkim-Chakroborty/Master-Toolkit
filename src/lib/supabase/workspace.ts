@@ -1,4 +1,5 @@
 import { getSupabaseBrowserClient } from './client';
+import { canChangeMemberRole, resolveAuthoritativeRole } from '../../utils/rolePolicy';
 import type { Database } from './types';
 import type { UserRole } from '../../types/auth';
 
@@ -14,13 +15,6 @@ export interface WorkspaceSnapshot {
   currentRole: UserRole | null;
   auditRestricted: boolean;
 }
-
-const ROLE_PRIORITY: Record<UserRole, number> = {
-  super_admin: 4,
-  admin_trainer: 3,
-  team_member: 2,
-  student_viewer: 1,
-};
 
 /**
  * Loads the signed-in user's active workspace, member roster, and audit trail
@@ -52,7 +46,8 @@ export async function loadActiveWorkspaceSnapshot(): Promise<{
     return { ok: false, error: myMemErr.message };
   }
 
-  if (!myMemberships || myMemberships.length === 0) {
+  const resolved = resolveAuthoritativeRole(myMemberships, false);
+  if (!resolved.hasMembership || !resolved.workspaceId) {
     return {
       ok: true,
       data: {
@@ -66,11 +61,8 @@ export async function loadActiveWorkspaceSnapshot(): Promise<{
     };
   }
 
-  const primaryMembership = [...myMemberships].sort(
-    (a, b) => (ROLE_PRIORITY[b.role] ?? 0) - (ROLE_PRIORITY[a.role] ?? 0)
-  )[0];
-  const workspaceId = primaryMembership.workspace_id;
-  const currentRole = primaryMembership.role;
+  const workspaceId = resolved.workspaceId;
+  const currentRole = resolved.role;
   const canViewAudit = currentRole === 'super_admin' || currentRole === 'admin_trainer';
 
   const [{ data: workspace }, { data: members }, auditRes] = await Promise.all([
@@ -130,5 +122,75 @@ export async function renameWorkspace(
   if (!data) {
     return { ok: false, error: 'You do not have permission to update this workspace.' };
   }
+  return { ok: true, data };
+}
+
+/**
+ * Updates a workspace member's role strictly through the caller's Supabase RLS session.
+ * Never uses the service-role key. Blocks demoting the last super_admin or self-demotion.
+ */
+export async function updateWorkspaceMemberRole(input: {
+  workspaceId: string;
+  targetUserId: string;
+  nextRole: UserRole;
+  actorUserId: string;
+  actorRole: UserRole;
+  currentMembers: WorkspaceMemberRow[];
+}): Promise<{ ok: boolean; data?: WorkspaceMemberRow; error?: string }> {
+  const target = input.currentMembers.find((m) => m.user_id === input.targetUserId);
+  if (!target) {
+    return { ok: false, error: 'Member not found in active workspace.' };
+  }
+
+  const superAdminCount = input.currentMembers.filter((m) => m.role === 'super_admin').length;
+  const guard = canChangeMemberRole({
+    actorRole: input.actorRole,
+    actorUserId: input.actorUserId,
+    targetUserId: input.targetUserId,
+    currentTargetRole: target.role,
+    nextRole: input.nextRole,
+    superAdminCount,
+  });
+
+  if (!guard.allowed) {
+    return { ok: false, error: guard.reason ?? 'Role change denied.' };
+  }
+
+  const client = getSupabaseBrowserClient();
+  if (!client) {
+    return { ok: false, error: 'Supabase client is not configured.' };
+  }
+
+  const { data, error } = await client
+    .from('workspace_members')
+    .update({ role: input.nextRole })
+    .eq('workspace_id', input.workspaceId)
+    .eq('user_id', input.targetUserId)
+    .select('workspace_id, user_id, role, invited_by, joined_at')
+    .maybeSingle();
+
+  if (error) {
+    return { ok: false, error: error.message };
+  }
+  if (!data) {
+    return { ok: false, error: 'Role change was denied by workspace RLS policy.' };
+  }
+
+  try {
+    await client.from('audit_events').insert({
+      workspace_id: input.workspaceId,
+      actor_id: input.actorUserId,
+      action: 'member.role_updated',
+      target_type: 'workspace_member',
+      target_id: input.targetUserId,
+      metadata: {
+        previousRole: target.role,
+        nextRole: input.nextRole,
+      },
+    });
+  } catch {
+    // Non-blocking audit logging must not roll back a completed RLS-verified update
+  }
+
   return { ok: true, data };
 }

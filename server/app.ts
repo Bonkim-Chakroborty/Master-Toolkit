@@ -11,6 +11,7 @@ import { APPROVED_ROADMAP } from '../src/config/roadmap.ts';
 import { filterTools, summarizeToolRegistry } from '../src/utils/toolFilters.ts';
 import { inspectSupabaseUrl } from '../src/lib/supabase/url.ts';
 import { createAiRouter } from './routes/aiRoutes.ts';
+import { createAuthRoleRouter, createWorkspaceRouter } from './routes/workspaceRoutes.ts';
 import { verifyIpRateLimiter } from './lib/rateLimit.ts';
 import type { BackendHealthStatus, UserRole } from '../src/types/auth.ts';
 import type { ToolCategory, ToolPhase } from '../src/types/tools.ts';
@@ -79,6 +80,31 @@ function serveMigrationFile(filename: string, res: Response): void {
 
   if (!fs.existsSync(targetFile)) {
     res.status(404).json({ error: 'Migration file not found' });
+    return;
+  }
+
+  const sql = fs.readFileSync(targetFile, 'utf8');
+  res.json({ filename, sql });
+}
+
+function resolveProposalsDir(): string {
+  const cwdCandidate = path.resolve(process.cwd(), 'supabase', 'proposals');
+  if (fs.existsSync(cwdCandidate)) {
+    return cwdCandidate;
+  }
+  return path.resolve(__dirname, '..', 'supabase', 'proposals');
+}
+
+function serveProposalFile(filename: string, res: Response): void {
+  const proposalsDir = resolveProposalsDir();
+  const targetFile = path.resolve(proposalsDir, filename);
+  if (!targetFile.startsWith(proposalsDir + path.sep)) {
+    res.status(403).json({ error: 'Access denied' });
+    return;
+  }
+
+  if (!fs.existsSync(targetFile)) {
+    res.status(404).json({ error: 'Proposal file not found' });
     return;
   }
 
@@ -378,6 +404,24 @@ export function createApp() {
   app.get('/api/migrations/phase2', (_req: Request, res: Response) => {
     serveMigrationFile('002_phase2_workspace_artifacts.sql', res);
   });
+
+  app.get('/api/migrations/phase3', (_req: Request, res: Response) => {
+    serveMigrationFile('003_phase3_workspace_bootstrap_proposal.sql', res);
+  });
+
+  app.get('/api/migrations/owner-proposal', (_req: Request, res: Response) => {
+    serveProposalFile('004_owner_provisioning_and_onboarding.sql', res);
+  });
+
+  app.get('/api/migrations/trainer-directory-proposal', (_req: Request, res: Response) => {
+    serveProposalFile('005_trainer_signoff_and_member_display_proposal.sql', res);
+  });
+
+  // Authoritative session role verification & public signup policy validation
+  app.use('/api/auth', createAuthRoleRouter());
+
+  // Protected workspace member listing & super_admin-only role management (RLS-enforced)
+  app.use('/api/workspace', createWorkspaceRouter());
 
   // Protected Phase 2 server-side AI routes (Supabase JWT + workspace RBAC + rate limit)
   app.use('/api/ai', createAiRouter());

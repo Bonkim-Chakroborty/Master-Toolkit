@@ -1,17 +1,31 @@
+import { useState } from 'react';
 import {
+  BarChart3,
+  BookOpen,
+  Braces,
+  ChevronDown,
+  ChevronRight,
   Code2,
   Download,
+  FileSpreadsheet,
+  Gauge,
   Globe,
   GraduationCap,
+  Keyboard,
   LayoutDashboard,
+  LayoutGrid,
+  Link2,
+  Mail,
   Milestone,
   PanelLeftClose,
   PanelLeftOpen,
+  Search,
   Settings,
   ShieldCheck,
   ShoppingBag,
   Sparkles,
   TrendingUp,
+  Type,
   X,
 } from 'lucide-react';
 import { ROLE_ORDER, ROLE_DEFINITIONS } from '../../config/roles';
@@ -29,6 +43,20 @@ interface SidebarProps {
   onCloseMobile: () => void;
 }
 
+interface NavItem {
+  id: WorkspaceViewId;
+  label: string;
+  icon: typeof LayoutDashboard;
+}
+
+interface NavGroup {
+  key: string;
+  title: string;
+  trackViewId?: WorkspaceViewId;
+  collapsible?: boolean;
+  items: NavItem[];
+}
+
 export function Sidebar({
   activeView,
   onNavigate,
@@ -40,32 +68,63 @@ export function Sidebar({
   const { t, pick } = useI18n();
   const { activeRole, setPreviewRole, isPreviewMode } = useAuth();
 
-  const sections: {
-    title: string;
-    items: { id: WorkspaceViewId; label: string; icon: typeof LayoutDashboard }[];
-  }[] = [
+  const [openGroups, setOpenGroups] = useState<Record<string, boolean>>({
+    web_dev: true,
+    marketing: true,
+    training: true,
+  });
+
+  const groups: NavGroup[] = [
     {
+      key: 'workspace',
       title: t.nav.sectionWorkspace,
-      items: [{ id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard }],
-    },
-    {
-      title: t.nav.sectionPhase2,
       items: [
-        { id: 'ai_copy', label: t.nav.aiCopy, icon: Sparkles },
-        { id: 'seo_audit', label: t.nav.seoAudit, icon: Globe },
-        { id: 'woocommerce', label: t.nav.woocommerce, icon: ShoppingBag },
+        { id: 'dashboard', label: t.nav.dashboard, icon: LayoutDashboard },
         { id: 'exports', label: t.nav.exports, icon: Download },
       ],
     },
     {
-      title: t.nav.sectionModules,
+      key: 'web_dev',
+      title: t.nav.webDev,
+      trackViewId: 'web_dev',
+      collapsible: true,
       items: [
-        { id: 'web_dev', label: t.nav.webDev, icon: Code2 },
-        { id: 'marketing', label: t.nav.marketing, icon: TrendingUp },
-        { id: 'training', label: t.nav.training, icon: GraduationCap },
+        { id: 'json_formatter', label: t.nav.jsonFormatter, icon: Braces },
+        { id: 'seo_audit', label: t.nav.seoAudit, icon: Globe },
+        { id: 'woocommerce', label: t.nav.woocommerce, icon: ShoppingBag },
+        { id: 'breakpoint_lab', label: t.nav.breakpointLab, icon: LayoutGrid },
+        { id: 'api_registry', label: t.nav.apiRegistry, icon: Code2 },
+        { id: 'web_vitals', label: t.nav.webVitals, icon: Gauge },
       ],
     },
     {
+      key: 'marketing',
+      title: t.nav.marketing,
+      trackViewId: 'marketing',
+      collapsible: true,
+      items: [
+        { id: 'utm_builder', label: t.nav.utmBuilder, icon: Link2 },
+        { id: 'seo_brief', label: t.nav.seoBrief, icon: Search },
+        { id: 'ai_copy', label: t.nav.aiCopy, icon: Sparkles },
+        { id: 'email_sequence', label: t.nav.emailSequence, icon: Mail },
+        { id: 'roas_calc', label: t.nav.roasCalc, icon: BarChart3 },
+      ],
+    },
+    {
+      key: 'training',
+      title: t.nav.training,
+      trackViewId: 'training',
+      collapsible: true,
+      items: [
+        { id: 'shortcut_handbook', label: t.nav.shortcutHandbook, icon: Keyboard },
+        { id: 'typing_lab', label: t.nav.typingLab, icon: Type },
+        { id: 'formula_studio', label: t.nav.formulaStudio, icon: FileSpreadsheet },
+        { id: 'fundamentals_syllabus', label: t.nav.fundamentalsSyllabus, icon: BookOpen },
+        { id: 'quiz_builder', label: t.nav.quizBuilder, icon: GraduationCap },
+      ],
+    },
+    {
+      key: 'system',
       title: t.nav.sectionSystem,
       items: [
         { id: 'roles', label: t.nav.roles, icon: ShieldCheck },
@@ -78,6 +137,10 @@ export function Sidebar({
   const handleSelect = (view: WorkspaceViewId) => {
     onNavigate(view);
     onCloseMobile();
+  };
+
+  const toggleGroup = (key: string) => {
+    setOpenGroups((prev) => ({ ...prev, [key]: !prev[key] }));
   };
 
   const renderContent = (isMobileDrawer: boolean) => {
@@ -130,46 +193,104 @@ export function Sidebar({
 
         {/* Navigation Links */}
         <nav
-          className={`flex-1 overflow-y-auto py-4 space-y-5 ${
+          className={`flex-1 overflow-y-auto py-3 space-y-4 ${
             isCollapsed ? 'px-2' : 'px-3'
           }`}
           aria-label={t.nav.sectionWorkspace}
         >
-          {sections.map((section) => (
-            <div key={section.title}>
-              {!isCollapsed && (
-                <p className="px-2.5 mb-1.5 text-[11px] font-medium text-[#64748B] tracking-wide">
-                  {section.title}
-                </p>
-              )}
-              <ul className="space-y-0.5">
-                {section.items.map((item) => {
-                  const Icon = item.icon;
-                  const active = activeView === item.id;
-                  return (
-                    <li key={item.id}>
+          {groups.map((group) => {
+            const isOpen = !group.collapsible || isCollapsed || openGroups[group.key] !== false;
+            const trackActive = group.trackViewId === activeView;
+            return (
+              <div key={group.key}>
+                {!isCollapsed && (
+                  group.collapsible ? (
+                    <div className="flex items-center justify-between px-2 mb-1">
                       <button
                         type="button"
-                        onClick={() => handleSelect(item.id)}
-                        aria-current={active ? 'page' : undefined}
-                        title={isCollapsed ? item.label : undefined}
-                        className={`w-full h-9 flex items-center gap-2.5 rounded-lg text-sm font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1D4ED8] ${
-                          isCollapsed ? 'justify-center px-0' : 'px-2.5'
-                        } ${
-                          active
-                            ? 'bg-[#EFF6FF] text-[#1D4ED8]'
-                            : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                        onClick={() => group.trackViewId && handleSelect(group.trackViewId)}
+                        className={`text-[11px] font-semibold tracking-wide truncate cursor-pointer ${
+                          trackActive ? 'text-[#1D4ED8]' : 'text-[#64748B] hover:text-[#0F172A]'
                         }`}
                       >
-                        <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        {!isCollapsed && <span className="truncate">{item.label}</span>}
+                        {group.title}
                       </button>
-                    </li>
-                  );
-                })}
-              </ul>
-            </div>
-          ))}
+                      <button
+                        type="button"
+                        onClick={() => toggleGroup(group.key)}
+                        aria-expanded={isOpen}
+                        aria-label={`${group.title} toggle`}
+                        className="p-0.5 rounded text-[#94A3B8] hover:text-[#0F172A] cursor-pointer"
+                      >
+                        {isOpen ? (
+                          <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        ) : (
+                          <ChevronRight className="w-3.5 h-3.5" aria-hidden="true" />
+                        )}
+                      </button>
+                    </div>
+                  ) : (
+                    <p className="px-2 mb-1 text-[11px] font-semibold text-[#64748B] tracking-wide">
+                      {group.title}
+                    </p>
+                  )
+                )}
+
+                {isOpen && (
+                  <ul className="space-y-0.5">
+                    {isCollapsed && group.trackViewId && (
+                      <li>
+                        <button
+                          type="button"
+                          onClick={() => handleSelect(group.trackViewId!)}
+                          title={group.title}
+                          aria-current={trackActive ? 'page' : undefined}
+                          className={`w-full h-8 flex items-center justify-center rounded-lg cursor-pointer ${
+                            trackActive
+                              ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                              : 'text-[#64748B] hover:bg-[#F8FAFC]'
+                          }`}
+                        >
+                          {group.key === 'web_dev' ? (
+                            <Code2 className="w-4 h-4" aria-hidden="true" />
+                          ) : group.key === 'marketing' ? (
+                            <TrendingUp className="w-4 h-4" aria-hidden="true" />
+                          ) : (
+                            <GraduationCap className="w-4 h-4" aria-hidden="true" />
+                          )}
+                        </button>
+                      </li>
+                    )}
+                    {(!isCollapsed || !group.collapsible) &&
+                      group.items.map((item) => {
+                        const Icon = item.icon;
+                        const active = activeView === item.id;
+                        return (
+                          <li key={item.id}>
+                            <button
+                              type="button"
+                              onClick={() => handleSelect(item.id)}
+                              aria-current={active ? 'page' : undefined}
+                              title={isCollapsed ? item.label : undefined}
+                              className={`w-full h-8 flex items-center gap-2.5 rounded-lg text-[13px] font-medium transition-colors whitespace-nowrap cursor-pointer focus-visible:outline-2 focus-visible:outline-[#1D4ED8] ${
+                                isCollapsed ? 'justify-center px-0' : 'px-2.5'
+                              } ${
+                                active
+                                  ? 'bg-[#EFF6FF] text-[#1D4ED8]'
+                                  : 'text-[#475569] hover:bg-[#F8FAFC] hover:text-[#0F172A]'
+                              }`}
+                            >
+                              <Icon className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />
+                              {!isCollapsed && <span className="truncate">{item.label}</span>}
+                            </button>
+                          </li>
+                        );
+                      })}
+                  </ul>
+                )}
+              </div>
+            );
+          })}
         </nav>
 
         {/* Bottom: Expand toggle or Role Preview Selector */}
@@ -217,7 +338,7 @@ export function Sidebar({
       {/* Desktop Sticky Sidebar */}
       <aside
         className={`hidden md:block shrink-0 h-screen sticky top-0 transition-none ${
-          collapsed ? 'w-16' : 'w-60'
+          collapsed ? 'w-16' : 'w-64'
         }`}
       >
         {renderContent(false)}

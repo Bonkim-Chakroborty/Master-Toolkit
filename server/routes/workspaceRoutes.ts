@@ -19,9 +19,41 @@ const roleUpdateBodySchema = z.object({
   workspaceId: z.string().uuid().optional(),
 });
 
+const PROPOSAL_005 = 'supabase/proposals/005_trainer_signoff_and_member_display_proposal.sql';
+const PROPOSAL_006 = 'supabase/proposals/006_quiz_assessments_and_invitations_proposal.sql';
+
 const registrationPolicyCheckSchema = z.object({
   requestedAccountType: z.unknown(),
 });
+
+const invitationCreateSchema = z.object({
+  email: z.string().trim().email().max(254),
+  intendedRole: z.enum(['team_member', 'student_viewer', 'admin_trainer']),
+  note: z.string().max(400).optional().default(''),
+  expiresInDays: z.number().int().min(1).max(60).optional().default(14),
+});
+
+const invitationPatchSchema = z.object({
+  status: z.enum(['revoked', 'expired']),
+});
+
+const signoffUpsertSchema = z.object({
+  learnerId: z.string().uuid(),
+  moduleId: z.string().trim().min(1).max(80),
+  status: z.enum(['pending', 'verified', 'needs_review']),
+  trainerNote: z.string().max(1000).optional().default(''),
+});
+
+function isMissingRelationOrRpc(error: { code?: string; message?: string } | null | undefined): boolean {
+  if (!error) return false;
+  return (
+    error.code === '42P01' ||
+    error.code === '42883' ||
+    error.code === 'PGRST202' ||
+    error.code === 'PGRST205' ||
+    /does not exist|schema cache|could not find the function/i.test(error.message ?? '')
+  );
+}
 
 export function createAuthRoleRouter(): Router {
   const router = Router();
@@ -104,6 +136,20 @@ export function createWorkspaceRouter(): Router {
         return;
       }
 
+      const directoryRes = await client.rpc('get_workspace_member_directory', {
+        target_workspace_id: workspaceUser.workspaceId,
+      });
+
+      if (!directoryRes.error && Array.isArray(directoryRes.data)) {
+        res.json({
+          workspaceId: workspaceUser.workspaceId,
+          currentRole: workspaceUser.role,
+          displayNameAvailable: true,
+          members: directoryRes.data,
+        });
+        return;
+      }
+
       const { data, error } = await client
         .from('workspace_members')
         .select('workspace_id, user_id, role, invited_by, joined_at')
@@ -122,7 +168,9 @@ export function createWorkspaceRouter(): Router {
       res.json({
         workspaceId: workspaceUser.workspaceId,
         currentRole: workspaceUser.role,
-        members: data ?? [],
+        displayNameAvailable: false,
+        proposalFile: PROPOSAL_005,
+        members: (data ?? []).map((row) => ({ ...row, full_name: null })),
       });
     }
   );
@@ -254,6 +302,375 @@ export function createWorkspaceRouter(): Router {
       });
 
       res.json({ member: updated });
+    }
+  );
+
+  /**
+   * Lists audit events for the active workspace (super_admin and admin_trainer only).
+   */
+  router.get(
+    '/audit-events',
+    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    async (req: Request, res: Response) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: 'Authentication required.', code: 'AUTH_REQUIRED' });
+        return;
+      }
+      const rawLimit = Number(req.query.limit ?? 50);
+      const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50;
+      const search = typeof req.query.q === 'string' ? req.query.q.trim().toLowerCase() : '';
+
+      const { data, error } = await client
+        .from('audit_events')
+        .select('*')
+        .eq('workspace_id', workspaceUser.workspaceId)
+        .order('created_at', { ascending: false })
+        .limit(limit);
+
+      if (error) {
+        res.status(502).json({ error: 'Unable to load audit events.', code: 'AUDIT_LOOKUP_FAILED' });
+        return;
+      }
+
+      const events = (data ?? []).filter((ev) => {
+        if (!search) return true;
+        return (
+          ev.action.toLowerCase().includes(search) ||
+          ev.target_type.toLowerCase().includes(search) ||
+          (ev.target_id ?? '').toLowerCase().includes(search) ||
+          (ev.actor_id ?? '').toLowerCase().includes(search)
+        );
+      });
+
+      res.json({ events });
+    }
+  );
+
+  /**
+   * Lists workspace invitations (Proposal 006 required; returns 503 if unapplied).
+   */
+  router.get(
+    '/invitations',
+    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    async (req: Request, res: Response) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: 'Authentication required.', code: 'AUTH_REQUIRED' });
+        return;
+      }
+      const { data, error } = await client
+        .from('workspace_invitations')
+        .select('*')
+        .eq('workspace_id', workspaceUser.workspaceId)
+        .order('created_at', { ascending: false })
+        .limit(100);
+
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: 'Workspace invitations table is not provisioned yet. Review SQL Proposal 006 before applying.',
+          code: 'MIGRATION_REQUIRED',
+          proposalFile: PROPOSAL_006,
+        });
+        return;
+      }
+      if (error) {
+        res.status(502).json({ error: 'Unable to load invitations.', code: 'INVITATIONS_LOOKUP_FAILED' });
+        return;
+      }
+      res.json({ invitations: data ?? [] });
+    }
+  );
+
+  /**
+   * Creates a tracked invitation record (never grants privileged roles automatically).
+   * Only super_admin may create invitations targeting admin_trainer.
+   */
+  router.post(
+    '/invitations',
+    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    async (req: Request, res: Response) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: 'Authentication required.', code: 'AUTH_REQUIRED' });
+        return;
+      }
+      const parsed = invitationCreateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid invitation payload. super_admin invitations are never permitted.',
+          code: 'VALIDATION_ERROR',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      if (parsed.data.intendedRole === 'admin_trainer' && workspaceUser.role !== 'super_admin') {
+        res.status(403).json({
+          error: 'Only super_admin can invite admin_trainer members.',
+          code: 'ROLE_FORBIDDEN',
+        });
+        return;
+      }
+
+      const expiresAt = new Date(
+        Date.now() + parsed.data.expiresInDays * 24 * 60 * 60 * 1000
+      ).toISOString();
+
+      const { data, error } = await client
+        .from('workspace_invitations')
+        .insert({
+          workspace_id: workspaceUser.workspaceId,
+          email: parsed.data.email.toLowerCase(),
+          intended_role: parsed.data.intendedRole,
+          status: 'pending',
+          note: parsed.data.note.trim(),
+          invited_by: workspaceUser.userId,
+          expires_at: expiresAt,
+        })
+        .select('*')
+        .single();
+
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: 'Workspace invitations table is not provisioned yet. Review SQL Proposal 006 before applying.',
+          code: 'MIGRATION_REQUIRED',
+          proposalFile: PROPOSAL_006,
+        });
+        return;
+      }
+      if (error || !data) {
+        const status = error?.code === '42501' ? 403 : error?.code === '22023' ? 400 : 502;
+        const code =
+          error?.code === '42501'
+            ? 'ROLE_FORBIDDEN'
+            : error?.code === '22023'
+              ? 'VALIDATION_ERROR'
+              : 'INVITATION_CREATE_FAILED';
+        res.status(status).json({ error: error?.message || 'Unable to create invitation.', code });
+        return;
+      }
+
+      await client.from('audit_events').insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: 'member.invitation_created',
+        target_type: 'workspace_invitation',
+        target_id: String((data as Record<string, unknown>).id),
+        metadata: { intendedRole: parsed.data.intendedRole, expiresAt },
+      });
+
+      res.status(201).json({ invitation: data });
+    }
+  );
+
+  /**
+   * Updates an invitation status (revoke or mark expired).
+   */
+  router.patch(
+    '/invitations/:invitationId',
+    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    async (req: Request, res: Response) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: 'Authentication required.', code: 'AUTH_REQUIRED' });
+        return;
+      }
+      const idParsed = uuidSchema.safeParse(req.params.invitationId);
+      const bodyParsed = invitationPatchSchema.safeParse(req.body);
+      if (!idParsed.success || !bodyParsed.success) {
+        res.status(400).json({ error: 'Invalid invitation update request.', code: 'VALIDATION_ERROR' });
+        return;
+      }
+
+      const { data, error } = await client
+        .from('workspace_invitations')
+        .update({ status: bodyParsed.data.status })
+        .eq('id', idParsed.data)
+        .eq('workspace_id', workspaceUser.workspaceId)
+        .select('*')
+        .maybeSingle();
+
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: 'Workspace invitations table is not provisioned yet. Review SQL Proposal 006 before applying.',
+          code: 'MIGRATION_REQUIRED',
+          proposalFile: PROPOSAL_006,
+        });
+        return;
+      }
+      if (error) {
+        res.status(error.code === '42501' ? 403 : 502).json({
+          error: error.code === '42501' ? 'You are not permitted to modify this invitation.' : 'Unable to update invitation.',
+          code: error.code === '42501' ? 'ROLE_FORBIDDEN' : 'INVITATION_UPDATE_FAILED',
+        });
+        return;
+      }
+      if (!data) {
+        res.status(404).json({ error: 'Invitation not found or not permitted.', code: 'INVITATION_NOT_FOUND' });
+        return;
+      }
+
+      await client.from('audit_events').insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: `member.invitation_${bodyParsed.data.status}`,
+        target_type: 'workspace_invitation',
+        target_id: idParsed.data,
+      });
+
+      res.json({ invitation: data });
+    }
+  );
+
+  /**
+   * Lists trainer syllabus sign-off records (Proposal 005 required).
+   */
+  router.get(
+    '/signoffs',
+    requireWorkspaceRole(ALL_WORKSPACE_ROLES),
+    async (req: Request, res: Response) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: 'Authentication required.', code: 'AUTH_REQUIRED' });
+        return;
+      }
+      const isTrainer =
+        workspaceUser.role === 'super_admin' || workspaceUser.role === 'admin_trainer';
+
+      let query = client
+        .from('training_syllabus_signoffs')
+        .select('*')
+        .eq('workspace_id', workspaceUser.workspaceId)
+        .order('reviewed_at', { ascending: false })
+        .limit(200);
+      if (!isTrainer) {
+        query = query.eq('learner_id', workspaceUser.userId);
+      }
+
+      const { data, error } = await query;
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: 'Trainer sign-off table is not provisioned yet. Review SQL Proposal 005 before applying.',
+          code: 'MIGRATION_REQUIRED',
+          proposalFile: PROPOSAL_005,
+        });
+        return;
+      }
+      if (error) {
+        res.status(502).json({ error: 'Unable to load trainer sign-offs.', code: 'SIGNOFF_LOOKUP_FAILED' });
+        return;
+      }
+      res.json({ signoffs: data ?? [] });
+    }
+  );
+
+  /**
+   * Creates or updates a trainer syllabus sign-off record (Proposal 005 required).
+   */
+  router.post(
+    '/signoffs',
+    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    async (req: Request, res: Response) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: 'Authentication required.', code: 'AUTH_REQUIRED' });
+        return;
+      }
+      const parsed = signoffUpsertSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: 'Invalid trainer sign-off payload.',
+          code: 'VALIDATION_ERROR',
+          details: parsed.error.flatten().fieldErrors,
+        });
+        return;
+      }
+
+      const { data: existingSignoff, error: lookupError } = await client
+        .from('training_syllabus_signoffs')
+        .select('id')
+        .eq('workspace_id', workspaceUser.workspaceId)
+        .eq('learner_id', parsed.data.learnerId)
+        .eq('module_id', parsed.data.moduleId)
+        .maybeSingle();
+
+      if (isMissingRelationOrRpc(lookupError)) {
+        res.status(503).json({
+          error: 'Trainer sign-off table is not provisioned yet. Review SQL Proposal 005 before applying.',
+          code: 'MIGRATION_REQUIRED',
+          proposalFile: PROPOSAL_005,
+        });
+        return;
+      }
+      if (lookupError) {
+        res.status(lookupError.code === '42501' ? 403 : 502).json({
+          error: lookupError.message || 'Unable to inspect existing trainer sign-off.',
+          code: lookupError.code === '42501' ? 'ROLE_FORBIDDEN' : 'SIGNOFF_LOOKUP_FAILED',
+        });
+        return;
+      }
+
+      const trimmedNote = parsed.data.trainerNote.trim();
+      const { data, error } = existingSignoff
+        ? await client
+            .from('training_syllabus_signoffs')
+            .update({
+              status: parsed.data.status,
+              trainer_note: trimmedNote,
+            })
+            .eq('id', existingSignoff.id)
+            .eq('workspace_id', workspaceUser.workspaceId)
+            .select('*')
+            .single()
+        : await client
+            .from('training_syllabus_signoffs')
+            .insert({
+              workspace_id: workspaceUser.workspaceId,
+              learner_id: parsed.data.learnerId,
+              module_id: parsed.data.moduleId,
+              status: parsed.data.status,
+              trainer_note: trimmedNote,
+            })
+            .select('*')
+            .single();
+
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: 'Trainer sign-off table is not provisioned yet. Review SQL Proposal 005 before applying.',
+          code: 'MIGRATION_REQUIRED',
+          proposalFile: PROPOSAL_005,
+        });
+        return;
+      }
+      if (error || !data) {
+        res.status(error?.code === '42501' ? 403 : 502).json({
+          error: error?.message || 'Unable to save trainer sign-off.',
+          code: error?.code === '42501' ? 'ROLE_FORBIDDEN' : 'SIGNOFF_SAVE_FAILED',
+        });
+        return;
+      }
+
+      await client.from('audit_events').insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: 'training.signoff_updated',
+        target_type: 'training_syllabus_signoff',
+        target_id: String((data as Record<string, unknown>).id),
+        metadata: {
+          learnerId: parsed.data.learnerId,
+          moduleId: parsed.data.moduleId,
+          status: parsed.data.status,
+        },
+      });
+
+      res.json({ signoff: data });
     }
   );
 

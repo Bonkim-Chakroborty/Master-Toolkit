@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   Check,
+  Cloud,
+  Copy,
   Download,
   ExternalLink,
   FileCode2,
+  FileDown,
   FileSpreadsheet,
   FileText,
   FolderOpen,
@@ -20,6 +23,7 @@ import { useAuth } from '../lib/auth/AuthContext';
 import { useI18n } from '../i18n/I18nContext';
 import {
   deleteWorkspaceArtifact,
+  duplicateWorkspaceArtifact,
   listWorkspaceArtifacts,
   saveWorkspaceArtifact,
   updateWorkspaceArtifact,
@@ -31,12 +35,15 @@ import {
   downloadCsv,
   downloadDocx,
   downloadJson,
+  downloadPdf,
   downloadTxt,
   reportToCsvString,
   reportToPlainText,
   slugifyFilename,
   type StructuredReport,
 } from '../utils/exportEngine';
+import { filterAndSortArtifacts, type ArtifactSortOrder } from '../utils/artifactFilters';
+import { resolveArtifactEditor } from '../utils/artifactRouting';
 import { artifactRowToStructuredReport } from '../utils/toolkitHelpers';
 import { Button } from '../components/ui/Button';
 import { ExportToolbar } from '../components/export/ExportToolbar';
@@ -68,18 +75,22 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
   const [artifacts, setArtifacts] = useState<WorkspaceArtifactRow[]>([]);
   const [typeFilter, setTypeFilter] = useState<ArtifactFilter>('all');
   const [artifactSearch, setArtifactSearch] = useState('');
+  const [sortOrder, setSortOrder] = useState<ArtifactSortOrder>('newest');
   const [loading, setLoading] = useState(false);
   const [loadState, setLoadState] = useState<
-    'idle' | 'unauthenticated' | 'no_workspace' | 'migration_missing' | 'error'
+    'idle' | 'unauthenticated' | 'session_expired' | 'no_workspace' | 'migration_missing' | 'error'
   >('idle');
   const [loadError, setLoadError] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [exportNotice, setExportNotice] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
   const [busyId, setBusyId] = useState<string | null>(null);
+  const [busyPdfId, setBusyPdfId] = useState<string | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState('');
   const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
 
   // Quick Report Builder state
+  const [activeReportId, setActiveReportId] = useState<string | null>(null);
   const [reportTitle, setReportTitle] = useState('');
   const [clientName, setClientName] = useState('');
   const [preparedBy, setPreparedBy] = useState('');
@@ -111,6 +122,14 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
     } else if (res.errorCode === 'no_workspace') {
       setLoadState('no_workspace');
       setArtifacts([]);
+    } else if (res.errorCode === 'session_expired') {
+      setLoadState('session_expired');
+      setLoadError(
+        locale === 'bn'
+          ? 'আপনার সেশনের মেয়াদ শেষ হয়েছে। অনুগ্রহ করে পুনরায় সাইন ইন করুন।'
+          : 'Your session expired. Please sign in again to access cloud artifacts.'
+      );
+      setArtifacts([]);
     } else if (res.errorCode === 'unauthenticated') {
       setLoadState('unauthenticated');
       setArtifacts([]);
@@ -118,7 +137,7 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
       setLoadState('error');
       setLoadError(res.errorMessage || t.phase2.common.exportError);
     }
-  }, [t, user]);
+  }, [locale, t, user]);
 
   useEffect(() => {
     if (allowed && tab === 'saved') {
@@ -153,8 +172,30 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
     setConfirmDeleteId(null);
     if (res.ok) {
       setArtifacts((prev) => prev.filter((item) => item.id !== id));
+      if (activeReportId === id) setActiveReportId(null);
     } else {
       setActionError(res.errorMessage || (locale === 'bn' ? 'মুছে ফেলা যায়নি।' : 'Failed to delete artifact.'));
+    }
+  };
+
+  const handleDuplicate = async (source: WorkspaceArtifactRow) => {
+    setBusyId(source.id);
+    setActionError(null);
+    setExportNotice(null);
+    const res = await duplicateWorkspaceArtifact(source, locale === 'bn' ? '(কপি)' : '(Copy)');
+    setBusyId(null);
+    if (res.ok && res.data) {
+      setArtifacts((prev) => [res.data!, ...prev]);
+      setExportNotice({
+        tone: 'ok',
+        text: locale === 'bn'
+          ? `আর্টিফ্যাক্টের কপি তৈরি হয়েছে: ${res.data.title}`
+          : `Duplicated artifact: ${res.data.title}`,
+      });
+    } else {
+      setActionError(
+        res.errorMessage || (locale === 'bn' ? 'কপি করা যায়নি।' : 'Failed to duplicate artifact.')
+      );
     }
   };
 
@@ -178,21 +219,27 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
   const handleSaveReport = useCallback(async () => {
     if (!user) return { ok: false, hint: t.phase2.common.saveSignInHint };
     const title = reportTitle.trim() || 'Client Report';
-    const saveRes = await saveWorkspaceArtifact({
-      toolSlug: 'export-report-center',
-      artifactType: 'client_report',
-      title,
-      locale,
-      payload: {
-        clientName: clientName.trim(),
-        preparedBy: preparedBy.trim() || user.fullName || user.email || '',
-        executiveSummary: executiveSummary.trim(),
-        sections: sections
-          .filter((s) => s.heading.trim() || s.content.trim())
-          .map((s) => ({ heading: s.heading.trim(), content: s.content.trim() })),
-      } as unknown as Json,
-    });
-    if (saveRes.ok) {
+    const payload = {
+      clientName: clientName.trim(),
+      preparedBy: preparedBy.trim() || user.fullName || user.email || '',
+      executiveSummary: executiveSummary.trim(),
+      sections: sections
+        .filter((s) => s.heading.trim() || s.content.trim())
+        .map((s) => ({ heading: s.heading.trim(), content: s.content.trim() })),
+    } as unknown as Json;
+
+    const saveRes = activeReportId
+      ? await updateWorkspaceArtifact(activeReportId, { title, locale, payload })
+      : await saveWorkspaceArtifact({
+          toolSlug: 'export-report-center',
+          artifactType: 'client_report',
+          title,
+          locale,
+          payload,
+        });
+
+    if (saveRes.ok && saveRes.data) {
+      setActiveReportId(saveRes.data.id);
       void loadArtifacts();
       return { ok: true };
     }
@@ -203,10 +250,11 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
       return { ok: false, hint: t.phase2.common.saveNoWorkspaceHint };
     }
     return { ok: false, hint: saveRes.errorMessage || t.phase2.common.exportError };
-  }, [clientName, executiveSummary, loadArtifacts, locale, preparedBy, reportTitle, sections, t, user]);
+  }, [activeReportId, clientName, executiveSummary, loadArtifacts, locale, preparedBy, reportTitle, sections, t, user]);
 
   const openClientReportInBuilder = (row: WorkspaceArtifactRow) => {
     const payload = row.payload as Record<string, unknown> | null;
+    setActiveReportId(row.id);
     setReportTitle(row.title);
     setClientName(typeof payload?.clientName === 'string' ? payload.clientName : '');
     setPreparedBy(typeof payload?.preparedBy === 'string' ? payload.preparedBy : '');
@@ -236,18 +284,51 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
   };
 
   const handleOpenArtifact = (row: WorkspaceArtifactRow) => {
-    if (row.artifact_type === 'client_report') {
+    setActionError(null);
+    const target = resolveArtifactEditor(row);
+    if (!target.supported || !target.view) {
+      setActionError(
+        target.reason
+          ? locale === 'bn'
+            ? target.reason.bn
+            : target.reason.en
+          : locale === 'bn'
+            ? 'এই আর্টিফ্যাক্টটি কোনো এডিটরে পুনরায় খোলা যায় না।'
+            : 'This artifact cannot be reopened in an editor.'
+      );
+      return;
+    }
+    if (target.opensInQuickBuilder) {
       openClientReportInBuilder(row);
       return;
     }
     onOpenArtifact?.(row);
   };
 
-  const visibleArtifacts = artifacts.filter((a) => {
-    if (typeFilter !== 'all' && a.artifact_type !== typeFilter) return false;
-    const q = artifactSearch.trim().toLowerCase();
-    if (!q) return true;
-    return `${a.title} ${a.tool_slug} ${a.artifact_type}`.toLowerCase().includes(q);
+  const handleDownloadPdf = async (row: WorkspaceArtifactRow, baseName: string, report: StructuredReport) => {
+    setBusyPdfId(row.id);
+    setExportNotice(null);
+    try {
+      const res = await downloadPdf(baseName, report);
+      if (res.containsBangla && res.banglaWarning) {
+        setExportNotice({ tone: 'warn', text: res.banglaWarning });
+      } else {
+        setExportNotice({
+          tone: 'ok',
+          text: `${t.phase2.common.exportSuccess}: PDF (${res.pageCount}p) — ${baseName}.pdf`,
+        });
+      }
+    } catch {
+      setExportNotice({ tone: 'err', text: t.phase2.common.exportError });
+    } finally {
+      setBusyPdfId(null);
+    }
+  };
+
+  const visibleArtifacts = filterAndSortArtifacts(artifacts, {
+    artifactType: typeFilter,
+    query: artifactSearch,
+    sortOrder,
   });
 
   if (!allowed) {
@@ -354,11 +435,40 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
             </div>
           )}
 
-          {loadState === 'unauthenticated' && (
+          {exportNotice && (
+            <div
+              role="status"
+              className={`rounded-xl border px-4 py-3 text-sm flex items-center justify-between gap-3 ${
+                exportNotice.tone === 'ok'
+                  ? 'border-[#BBF7D0] bg-[#F0FDF4] text-[#166534]'
+                  : exportNotice.tone === 'warn'
+                    ? 'border-[#FDE68A] bg-[#FFFBEB] text-[#92400E]'
+                    : 'border-[#FECACA] bg-[#FEF2F2] text-[#991B1B]'
+              }`}
+            >
+              <span>{exportNotice.text}</span>
+              <button
+                type="button"
+                onClick={() => setExportNotice(null)}
+                aria-label={t.phase2.exports.dismissError}
+                className="hover:opacity-75 cursor-pointer"
+              >
+                <X className="w-4 h-4" aria-hidden="true" />
+              </button>
+            </div>
+          )}
+
+          {(loadState === 'unauthenticated' || loadState === 'session_expired') && (
             <div className="rounded-xl border border-[#BFDBFE] bg-[#EFF6FF] p-6 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
               <div className="text-sm text-[#1E3A8A]">
-                <p className="font-semibold">{t.phase2.common.signInRequired}</p>
-                <p className="mt-1">{t.phase2.common.saveSignInHint}</p>
+                <p className="font-semibold">
+                  {loadState === 'session_expired'
+                    ? locale === 'bn'
+                      ? 'সেশনের মেয়াদ শেষ হয়েছে'
+                      : 'Session expired'
+                    : t.phase2.common.signInRequired}
+                </p>
+                <p className="mt-1">{loadError || t.phase2.common.saveSignInHint}</p>
               </div>
               <Button variant="primary" size="sm" onClick={onOpenAuthModal} className="shrink-0">
                 <LogIn className="w-4 h-4" aria-hidden="true" />
@@ -387,7 +497,7 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
           )}
 
           {artifacts.length > 0 && (
-            <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+            <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 {(['all', 'ai_copy', 'seo_audit', 'woo_catalog', 'client_report'] as const).map(
                   (key) => {
@@ -415,19 +525,32 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
                   }
                 )}
               </div>
-              <div className="relative w-full sm:w-64">
-                <Search
-                  className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2"
-                  aria-hidden="true"
-                />
-                <input
-                  type="text"
-                  value={artifactSearch}
-                  onChange={(e) => setArtifactSearch(e.target.value)}
-                  placeholder={t.phase2.exports.searchArtifactsPlaceholder}
-                  aria-label={t.phase2.exports.searchArtifactsPlaceholder}
-                  className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-[#CBD5E1] bg-white text-[#0F172A]"
-                />
+              <div className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
+                <div className="relative w-full sm:w-56">
+                  <Search
+                    className="w-3.5 h-3.5 text-[#94A3B8] absolute left-3 top-1/2 -translate-y-1/2"
+                    aria-hidden="true"
+                  />
+                  <input
+                    type="text"
+                    value={artifactSearch}
+                    onChange={(e) => setArtifactSearch(e.target.value)}
+                    placeholder={t.phase2.exports.searchArtifactsPlaceholder}
+                    aria-label={t.phase2.exports.searchArtifactsPlaceholder}
+                    className="w-full h-8 pl-8 pr-3 text-xs rounded-lg border border-[#CBD5E1] bg-white text-[#0F172A]"
+                  />
+                </div>
+                <select
+                  value={sortOrder}
+                  onChange={(e) => setSortOrder(e.target.value as ArtifactSortOrder)}
+                  aria-label={locale === 'bn' ? 'সাজানোর ক্রম' : 'Sort artifacts'}
+                  className="h-8 px-2.5 text-xs rounded-lg border border-[#CBD5E1] bg-white text-[#0F172A]"
+                >
+                  <option value="newest">{locale === 'bn' ? 'সর্বশেষ আপডেট' : 'Newest first'}</option>
+                  <option value="oldest">{locale === 'bn' ? 'পুরোনো প্রথম' : 'Oldest first'}</option>
+                  <option value="title_asc">{locale === 'bn' ? 'শিরোনাম (A–Z)' : 'Title (A–Z)'}</option>
+                  <option value="title_desc">{locale === 'bn' ? 'শিরোনাম (Z–A)' : 'Title (Z–A)'}</option>
+                </select>
               </div>
             </div>
           )}
@@ -547,12 +670,30 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
                         <span>{t.phase2.common.exportTxt}</span>
                       </Button>
                       <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={busyPdfId === row.id}
+                        onClick={() => void handleDownloadPdf(row, baseName, report)}
+                      >
+                        <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+                        <span>{busyPdfId === row.id ? '...' : t.phase2.exports.pdfLabel}</span>
+                      </Button>
+                      <Button
                         variant="primary"
                         size="sm"
                         onClick={() => void downloadDocx(baseName, report)}
                       >
                         <Download className="w-3.5 h-3.5" aria-hidden="true" />
                         <span>{t.phase2.exports.docxLabel}</span>
+                      </Button>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        disabled={busyId === row.id}
+                        onClick={() => void handleDuplicate(row)}
+                        aria-label={locale === 'bn' ? 'আর্টিফ্যাক্ট কপি করুন' : 'Duplicate artifact'}
+                      >
+                        <Copy className="w-3.5 h-3.5 text-[#334155]" aria-hidden="true" />
                       </Button>
                       <Button
                         variant="secondary"
@@ -612,6 +753,29 @@ export function ExportCenterView({ onOpenAuthModal, onOpenArtifact }: ExportCent
 
       {tab === 'builder' && (
         <section className="rounded-xl border border-[#E2E8F0] bg-white p-5 space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-[#F1F5F9]">
+            <div className="inline-flex items-center gap-2 text-xs text-[#475569]">
+              <Cloud className="w-3.5 h-3.5 text-[#1D4ED8]" aria-hidden="true" />
+              <span>
+                {activeReportId
+                  ? locale === 'bn'
+                    ? 'বিদ্যমান ক্লাউড রিপোর্ট সম্পাদনা হচ্ছে — সংরক্ষণ করলে সেটিই আপডেট হবে।'
+                    : 'Editing an existing cloud report — saving updates it in place.'
+                  : locale === 'bn'
+                    ? 'নতুন রিপোর্ট ড্রাফট — সংরক্ষণ করলে ক্লাউড ওয়ার্কস্পেসে জমা হবে।'
+                    : 'New report draft — saving creates a cloud workspace artifact.'}
+              </span>
+            </div>
+            {activeReportId && (
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => setActiveReportId(null)}
+              >
+                {locale === 'bn' ? 'নতুন কপি হিসেবে সংরক্ষণ করুন' : 'Switch to save as new copy'}
+              </Button>
+            )}
+          </div>
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
             <div>
               <label

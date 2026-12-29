@@ -3,7 +3,7 @@ import { Lock, RotateCcw } from 'lucide-react';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { meetsMinimumRole } from '../../config/roles';
-import { saveWorkspaceArtifact } from '../../lib/supabase/artifacts';
+import { saveWorkspaceArtifact, type WorkspaceArtifactRow } from '../../lib/supabase/artifacts';
 import type { Json } from '../../lib/supabase/types';
 import type { AuditChecklistItem } from '../../data/auditChecklists';
 import type { LocalizedText } from '../../types/i18n';
@@ -24,6 +24,8 @@ interface ChecklistWorkbenchProps {
   storageKey?: string;
   showTrainerSignOff?: boolean;
   toolSlug?: string;
+  loadedArtifact?: WorkspaceArtifactRow | null;
+  onClearLoadedArtifact?: () => void;
 }
 
 interface StoredChecklistState {
@@ -64,6 +66,8 @@ export function ChecklistWorkbench({
   storageKey,
   showTrainerSignOff = false,
   toolSlug,
+  loadedArtifact,
+  onClearLoadedArtifact,
 }: ChecklistWorkbenchProps) {
   const { locale, pick, t } = useI18n();
   const { activeRole, user } = useAuth();
@@ -86,6 +90,39 @@ export function ChecklistWorkbench({
     };
   });
   const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    if (!loadedArtifact || loadedArtifact.artifact_type !== 'client_report') return;
+    const payload = loadedArtifact.payload as Record<string, unknown> | null;
+    if (!payload || typeof payload !== 'object' || payload.kind !== 'checklist') return;
+    const matchesTarget =
+      (toolSlug && loadedArtifact.tool_slug === toolSlug) ||
+      payload.filenameBase === filenameBase;
+    if (!matchesTarget || !Array.isArray(payload.items)) return;
+
+    const nextChecked: Record<string, boolean> = {};
+    const nextNotes: Record<string, string> = {};
+    for (const rawItem of payload.items) {
+      if (!rawItem || typeof rawItem !== 'object') continue;
+      const entry = rawItem as Record<string, unknown>;
+      if (typeof entry.id === 'string') {
+        nextChecked[entry.id] = Boolean(entry.done);
+        nextNotes[entry.id] = typeof entry.note === 'string' ? entry.note : '';
+      }
+    }
+    const signOff =
+      payload.trainerSignOff && typeof payload.trainerSignOff === 'object'
+        ? (payload.trainerSignOff as Record<string, unknown>)
+        : null;
+    setState({
+      checked: nextChecked,
+      notes: nextNotes,
+      trainerName: typeof signOff?.trainerName === 'string' ? signOff.trainerName : '',
+      signOffNote: typeof signOff?.signOffNote === 'string' ? signOff.signOffNote : '',
+      signedOffDate: typeof signOff?.signedOffDate === 'string' ? signOff.signedOffDate : '',
+    });
+    onClearLoadedArtifact?.();
+  }, [filenameBase, loadedArtifact, onClearLoadedArtifact, toolSlug]);
 
   useEffect(() => {
     if (!storageKey) return;

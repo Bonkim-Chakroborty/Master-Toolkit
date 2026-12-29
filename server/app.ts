@@ -8,10 +8,15 @@ import { z } from 'zod';
 import { TOOL_REGISTRY } from '../src/config/toolRegistry.ts';
 import { getRoleList, PERMISSION_CATALOG } from '../src/config/roles.ts';
 import { APPROVED_ROADMAP } from '../src/config/roadmap.ts';
-import { filterTools, summarizeToolRegistry } from '../src/utils/toolFilters.ts';
+import {
+  annotateToolsWithAccess,
+  filterTools,
+  summarizeToolRegistry,
+} from '../src/utils/toolFilters.ts';
 import { inspectSupabaseUrl } from '../src/lib/supabase/url.ts';
 import { createAiRouter } from './routes/aiRoutes.ts';
 import { createAuthRoleRouter, createWorkspaceRouter } from './routes/workspaceRoutes.ts';
+import { createAssessmentRouter } from './routes/assessmentRoutes.ts';
 import { verifyIpRateLimiter } from './lib/rateLimit.ts';
 import type { BackendHealthStatus, UserRole } from '../src/types/auth.ts';
 import type { ToolCategory, ToolPhase } from '../src/types/tools.ts';
@@ -377,8 +382,10 @@ export function createApp() {
       []
     );
 
+    const itemsWithAccess = annotateToolsWithAccess(filtered, role as UserRole);
+
     res.json({
-      items: filtered,
+      items: itemsWithAccess,
       summary: summarizeToolRegistry(TOOL_REGISTRY, role as UserRole),
     });
   });
@@ -417,11 +424,18 @@ export function createApp() {
     serveProposalFile('005_trainer_signoff_and_member_display_proposal.sql', res);
   });
 
+  app.get('/api/migrations/assessments-proposal', (_req: Request, res: Response) => {
+    serveProposalFile('006_quiz_assessments_and_invitations_proposal.sql', res);
+  });
+
   // Authoritative session role verification & public signup policy validation
   app.use('/api/auth', createAuthRoleRouter());
 
   // Protected workspace member listing & super_admin-only role management (RLS-enforced)
   app.use('/api/workspace', createWorkspaceRouter());
+
+  // Protected education quiz/assessment engine routes (Proposal 006 aware, RLS-enforced)
+  app.use('/api/assessments', createAssessmentRouter());
 
   // Protected Phase 2 server-side AI routes (Supabase JWT + workspace RBAC + rate limit)
   app.use('/api/ai', createAiRouter());

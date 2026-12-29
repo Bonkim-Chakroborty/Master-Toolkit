@@ -309,6 +309,7 @@ export const en = {
       exportJson: 'JSON',
       exportTxt: 'TXT',
       exportDocx: 'DOCX Report',
+      exportPdf: 'PDF',
       exportLabel: 'Export',
       exportSuccess: 'File exported',
       exportError: 'Export failed',
@@ -493,6 +494,8 @@ export const en = {
       activeRoleLabel: 'Active role:',
       dismissError: 'Dismiss error',
       docxLabel: 'DOCX',
+      pdfLabel: 'PDF',
+      downloadPdf: 'Download PDF',
       typeLabels: {
         ai_copy: 'AI Copy',
         seo_audit: 'SEO Audit',

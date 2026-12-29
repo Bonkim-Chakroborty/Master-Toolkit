@@ -14,6 +14,35 @@ export function canRoleAccessTool(role: UserRole, tool: ToolDescriptor): boolean
   );
 }
 
+export interface ToolDescriptorWithAccess extends ToolDescriptor {
+  accessible: boolean;
+  access: {
+    accessible: boolean;
+    minimumRole: UserRole;
+    requiredPermission: ToolDescriptor['requiredPermission'];
+    evaluatedForRole: UserRole;
+  };
+}
+
+export function annotateToolsWithAccess(
+  tools: readonly ToolDescriptor[],
+  role: UserRole
+): ToolDescriptorWithAccess[] {
+  return tools.map((tool) => {
+    const accessible = canRoleAccessTool(role, tool);
+    return {
+      ...tool,
+      accessible,
+      access: {
+        accessible,
+        minimumRole: tool.minimumRole,
+        requiredPermission: tool.requiredPermission,
+        evaluatedForRole: role,
+      },
+    };
+  });
+}
+
 export function filterTools(
   tools: readonly ToolDescriptor[],
   criteria: ToolFilterCriteria,

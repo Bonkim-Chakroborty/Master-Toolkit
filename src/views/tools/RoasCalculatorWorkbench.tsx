@@ -5,15 +5,10 @@ import { canRoleAccessTool } from '../../utils/toolFilters';
 import { useAuth } from '../../lib/auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { calculateFunnelMetrics } from '../../utils/toolkitHelpers';
+import { buildRoasViewData } from '../../utils/roasFormatting';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { ExportToolbar } from '../../components/export/ExportToolbar';
-import type { StructuredReport } from '../../utils/exportEngine';
 import { Button } from '../../components/ui/Button';
-
-function fmt(val: number | null, suffix = '', prefix = ''): string {
-  if (val === null || !Number.isFinite(val)) return '—';
-  return `${prefix}${val.toLocaleString(undefined, { maximumFractionDigits: 2 })}${suffix}`;
-}
 
 export function RoasCalculatorWorkbench() {
   const { locale, t } = useI18n();
@@ -70,24 +65,11 @@ export function RoasCalculatorWorkbench() {
     );
   }
 
-  const statCards = [
-    { label: 'ROAS', value: fmt(metrics.roas, 'x'), formula: 'Revenue ÷ Ad Spend' },
-    { label: locale === 'bn' ? 'ব্রেক-ইভেন ROAS' : 'Break-even ROAS', value: fmt(metrics.breakEvenRoas, 'x'), formula: '1 ÷ (Margin % ÷ 100)' },
-    { label: locale === 'bn' ? 'গ্রস প্রফিট' : 'Gross Profit', value: fmt(metrics.grossProfit, '', '$'), formula: '(Revenue × Margin) − Spend' },
-    { label: 'CTR', value: fmt(metrics.ctrPercent, '%'), formula: '(Clicks ÷ Impressions) × 100' },
-    { label: 'CPC', value: fmt(metrics.cpc, '', '$'), formula: 'Ad Spend ÷ Clicks' },
-    { label: 'CVR', value: fmt(metrics.cvrPercent, '%'), formula: '(Conversions ÷ Clicks) × 100' },
-    { label: 'CPA', value: fmt(metrics.cpa, '', '$'), formula: 'Ad Spend ÷ Conversions' },
-    { label: 'AOV', value: fmt(metrics.aov, '', '$'), formula: 'Revenue ÷ Conversions' },
-    { label: 'CPM', value: fmt(metrics.cpm, '', '$'), formula: '(Ad Spend × 1000) ÷ Impressions' },
-  ];
-
-  const summaryText = [
-    locale === 'bn' ? 'ROAS ও ফানেল হিসাবের সারসংক্ষেপ' : 'ROAS & Funnel Calculation Summary',
-    `Spend: $${spend} | Revenue: $${revenue} | Margin: ${marginPercent}%`,
-    `ROAS: ${fmt(metrics.roas, 'x')} | Break-even: ${fmt(metrics.breakEvenRoas, 'x')} | Gross Profit: ${fmt(metrics.grossProfit, '', '$')}`,
-    `CTR: ${fmt(metrics.ctrPercent, '%')} | CPC: ${fmt(metrics.cpc, '', '$')} | CVR: ${fmt(metrics.cvrPercent, '%')} | CPA: ${fmt(metrics.cpa, '', '$')}`,
-  ].join('\n');
+  const { statCards, summaryText, report } = buildRoasViewData(
+    locale,
+    { spend, impressions, clicks, conversions, revenue, marginPercent },
+    metrics
+  );
 
   const handleCopySummary = async () => {
     const res = await copyTextToClipboard(summaryText);
@@ -95,34 +77,7 @@ export function RoasCalculatorWorkbench() {
     window.setTimeout(() => setCopyStatus('idle'), 2000);
   };
 
-  const buildReport = (): StructuredReport => ({
-    title: locale === 'bn' ? 'ROAS ও ফানেল ক্যালকুলেশন রিপোর্ট' : 'ROAS & Funnel Calculation Report',
-    executiveSummary: summaryText,
-    locale,
-    sections: [
-      {
-        heading: locale === 'bn' ? 'ইনপুট মানসমূহ' : 'Inputs',
-        table: {
-          headers: ['Metric', 'Input'],
-          rows: [
-            ['Ad Spend ($)', spend],
-            ['Impressions', impressions],
-            ['Clicks', clicks],
-            ['Conversions', conversions],
-            ['Revenue ($)', revenue],
-            ['Gross Margin (%)', marginPercent],
-          ],
-        },
-      },
-      {
-        heading: locale === 'bn' ? 'হিসাবকৃত ফলাফল' : 'Calculated Metrics',
-        table: {
-          headers: ['KPI', 'Value', 'Formula'],
-          rows: statCards.map((c) => [c.label, c.value, c.formula]),
-        },
-      },
-    ],
-  });
+  const buildReport = () => report;
 
   return (
     <div className="space-y-6">
@@ -209,7 +164,7 @@ export function RoasCalculatorWorkbench() {
 
       <section className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
         {statCards.map((card) => (
-          <div key={card.label} className="rounded-xl border border-[#E2E8F0] bg-white p-4">
+          <div key={card.id} className="rounded-xl border border-[#E2E8F0] bg-white p-4">
             <p className="text-xs font-medium text-[#64748B]">{card.label}</p>
             <p className="text-xl font-bold text-[#0F172A] tabular-nums mt-1">{card.value}</p>
             <p className="text-[11px] font-mono text-[#94A3B8] mt-1.5">{card.formula}</p>

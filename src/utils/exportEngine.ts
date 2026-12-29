@@ -11,6 +11,8 @@ import {
   TextRun,
   WidthType,
 } from 'docx';
+import { jsPDF } from 'jspdf';
+import autoTable from 'jspdf-autotable';
 import { sanitizeCsvCell } from './wooCsvFormatter';
 
 export interface ReportTableData {
@@ -377,6 +379,261 @@ export async function buildDocxBlob(report: StructuredReport): Promise<Blob> {
   return Packer.toBlob(doc);
 }
 
+const BENGALI_SCRIPT_REGEX = /[\u0980-\u09FF]/;
+const BENGALI_RUN_REGEX = /[\u0980-\u09FF]+(?:\s+[\u0980-\u09FF]+)*/g;
+
+export interface PdfBuildResult {
+  blob: Blob;
+  pageCount: number;
+  containsBangla: boolean;
+  banglaWarning?: string;
+}
+
+export const PDF_BANGLA_FONT_WARNING_EN =
+  'This report contains Bangla script. Client-side PDF fonts cannot shape Bangla conjuncts accurately, so Bangla spans were replaced with [Bangla]. Export as DOCX, TXT, or CSV (UTF-8) for full Bangla fidelity.';
+
+export const PDF_BANGLA_FONT_WARNING_BN =
+  'এই রিপোর্টে বাংলা লেখা আছে। ক্লায়েন্ট-সাইড PDF ফন্ট বাংলা যুক্তাক্ষর সঠিকভাবে রেন্ডার করতে পারে না, তাই বাংলা অংশগুলো [Bangla] হিসেবে দেখানো হয়েছে। পূর্ণ বাংলা টেক্সটের জন্য DOCX, TXT অথবা CSV (UTF-8) এক্সপোর্ট করুন।';
+
+export function hasBengaliScript(text: string): boolean {
+  return BENGALI_SCRIPT_REGEX.test(text);
+}
+
+export function reportContainsBengali(report: StructuredReport): boolean {
+  const fields: string[] = [
+    report.title,
+    report.subtitle ?? '',
+    report.clientName ?? '',
+    report.preparedBy ?? '',
+    report.executiveSummary ?? '',
+  ];
+  for (const s of report.sections) {
+    fields.push(s.heading, s.body ?? '');
+    if (s.bullets) fields.push(...s.bullets);
+    if (s.table) {
+      fields.push(...s.table.headers);
+      for (const r of s.table.rows) fields.push(...r);
+    }
+  }
+  return fields.some((f) => hasBengaliScript(f));
+}
+
+function sanitizePdfText(raw: string): string {
+  return raw
+    .replace(BENGALI_RUN_REGEX, '[Bangla]')
+    .replace(/[\u2018\u2019]/g, "'")
+    .replace(/[\u201C\u201D]/g, '"')
+    .replace(/[\u2013\u2014\u2212]/g, '-')
+    .replace(/\u2026/g, '...')
+    .replace(/\u00B7/g, '|')
+    .replace(/\u00D7/g, 'x')
+    .replace(/\u00F7/g, '/')
+    .replace(/\u2022/g, '-')
+    .replace(/[^\x09\x0A\x0D\x20-\x7E\xA0-\xFF]/g, '');
+}
+
+/**
+ * Generates a real multi-page vector PDF via jsPDF + jspdf-autotable.
+ * Works identically in Vite browser bundles and Node.js test environments.
+ */
+export async function buildPdfBlob(report: StructuredReport): Promise<PdfBuildResult> {
+  const containsBangla = reportContainsBengali(report);
+  const banglaWarning = containsBangla
+    ? report.locale === 'bn'
+      ? PDF_BANGLA_FONT_WARNING_BN
+      : PDF_BANGLA_FONT_WARNING_EN
+    : undefined;
+
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'pt', format: 'a4' });
+  const pageWidth = doc.internal.pageSize.getWidth();
+  const pageHeight = doc.internal.pageSize.getHeight();
+  const marginX = 42;
+  const contentWidth = pageWidth - marginX * 2;
+  const bottomLimit = pageHeight - 48;
+  let y = 46;
+
+  const ensureSpace = (needed: number) => {
+    if (y + needed > bottomLimit) {
+      doc.addPage();
+      y = 46;
+    }
+  };
+
+  // Optional honest notice when Bangla script cannot be shaped by standard PDF fonts
+  if (containsBangla) {
+    const noticeText =
+      'Notice: This report contains Bangla script. Standard client-side PDF fonts cannot shape Bangla conjuncts accurately, so Bangla spans are marked [Bangla]. For full Bangla typography, export as DOCX, TXT, or CSV (UTF-8).';
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8.5);
+    const wrappedNotice = doc.splitTextToSize(noticeText, contentWidth - 18) as string[];
+    const boxHeight = wrappedNotice.length * 12 + 14;
+    doc.setFillColor(255, 251, 235);
+    doc.setDrawColor(253, 230, 138);
+    doc.roundedRect(marginX, y, contentWidth, boxHeight, 4, 4, 'FD');
+    doc.setTextColor(146, 64, 14);
+    doc.text(wrappedNotice, marginX + 9, y + 15);
+    y += boxHeight + 16;
+  }
+
+  // Title
+  doc.setFont('helvetica', 'bold');
+  doc.setFontSize(18);
+  doc.setTextColor(15, 23, 42);
+  const titleLines = doc.splitTextToSize(sanitizePdfText(report.title || 'Report'), contentWidth) as string[];
+  ensureSpace(titleLines.length * 22 + 12);
+  doc.text(titleLines, marginX, y);
+  y += titleLines.length * 22 + 4;
+
+  // Subtitle
+  if (report.subtitle) {
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(11);
+    doc.setTextColor(71, 85, 105);
+    const subLines = doc.splitTextToSize(sanitizePdfText(report.subtitle), contentWidth) as string[];
+    ensureSpace(subLines.length * 15 + 8);
+    doc.text(subLines, marginX, y);
+    y += subLines.length * 15 + 4;
+  }
+
+  // Metadata bar
+  const metaParts = [
+    report.clientName ? `Client: ${sanitizePdfText(report.clientName)}` : null,
+    report.preparedBy ? `Prepared by: ${sanitizePdfText(report.preparedBy)}` : null,
+    `Date: ${sanitizePdfText(report.generatedAt ?? new Date().toISOString().slice(0, 10))}`,
+  ].filter(Boolean) as string[];
+  doc.setFont('helvetica', 'normal');
+  doc.setFontSize(9);
+  doc.setTextColor(100, 116, 139);
+  const metaLines = doc.splitTextToSize(metaParts.join('  |  '), contentWidth) as string[];
+  ensureSpace(metaLines.length * 13 + 12);
+  doc.text(metaLines, marginX, y);
+  y += metaLines.length * 13 + 6;
+  doc.setDrawColor(203, 213, 225);
+  doc.setLineWidth(0.75);
+  doc.line(marginX, y, pageWidth - marginX, y);
+  y += 18;
+
+  // Executive Summary
+  if (report.executiveSummary) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(29, 78, 216);
+    ensureSpace(32);
+    doc.text('Executive Summary', marginX, y);
+    y += 16;
+
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(10);
+    doc.setTextColor(30, 41, 59);
+    const summaryLines = doc.splitTextToSize(
+      sanitizePdfText(report.executiveSummary),
+      contentWidth
+    ) as string[];
+    for (const line of summaryLines) {
+      ensureSpace(14);
+      doc.text(line, marginX, y);
+      y += 14;
+    }
+    y += 12;
+  }
+
+  // Sections
+  for (const section of report.sections) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(12);
+    doc.setTextColor(15, 23, 42);
+    const headingLines = doc.splitTextToSize(
+      sanitizePdfText(section.heading || 'Section'),
+      contentWidth
+    ) as string[];
+    ensureSpace(headingLines.length * 16 + 18);
+    doc.text(headingLines, marginX, y);
+    y += headingLines.length * 16 + 4;
+
+    if (section.body) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(10);
+      doc.setTextColor(51, 65, 85);
+      const bodyLines = doc.splitTextToSize(sanitizePdfText(section.body), contentWidth) as string[];
+      for (const line of bodyLines) {
+        ensureSpace(14);
+        doc.text(line, marginX, y);
+        y += 14;
+      }
+      y += 6;
+    }
+
+    if (section.bullets?.length) {
+      doc.setFont('helvetica', 'normal');
+      doc.setFontSize(9.5);
+      doc.setTextColor(51, 65, 85);
+      for (const bullet of section.bullets) {
+        const bLines = doc.splitTextToSize(
+          `- ${sanitizePdfText(bullet)}`,
+          contentWidth - 10
+        ) as string[];
+        for (const line of bLines) {
+          ensureSpace(13);
+          doc.text(line, marginX + 6, y);
+          y += 13;
+        }
+        y += 2;
+      }
+      y += 6;
+    }
+
+    if (section.table && section.table.headers.length > 0) {
+      ensureSpace(44);
+      autoTable(doc, {
+        startY: y,
+        margin: { left: marginX, right: marginX, top: 46, bottom: 48 },
+        head: [section.table.headers.map((h) => sanitizePdfText(String(h)))],
+        body: section.table.rows.map((row) =>
+          section.table!.headers.map((_h, idx) => sanitizePdfText(String(row[idx] ?? '')))
+        ),
+        styles: {
+          font: 'helvetica',
+          fontSize: 8.5,
+          cellPadding: 5,
+          textColor: [51, 65, 85],
+          lineColor: [226, 232, 240],
+          lineWidth: 0.5,
+          overflow: 'linebreak',
+        },
+        headStyles: {
+          fillColor: [241, 245, 249],
+          textColor: [15, 23, 42],
+          fontStyle: 'bold',
+        },
+        alternateRowStyles: {
+          fillColor: [248, 250, 252],
+        },
+      });
+      const finalY = (doc as unknown as { lastAutoTable?: { finalY?: number } }).lastAutoTable?.finalY;
+      y = (typeof finalY === 'number' ? finalY : y) + 18;
+    } else {
+      y += 8;
+    }
+  }
+
+  // Footer with page numbers on every page
+  const pageCount = doc.getNumberOfPages();
+  for (let p = 1; p <= pageCount; p += 1) {
+    doc.setPage(p);
+    doc.setFont('helvetica', 'normal');
+    doc.setFontSize(8);
+    doc.setTextColor(148, 163, 184);
+    doc.text('Master All-in-One Toolkit', marginX, pageHeight - 24);
+    doc.text(`Page ${p} of ${pageCount}`, pageWidth - marginX, pageHeight - 24, {
+      align: 'right',
+    });
+  }
+
+  const arrayBuffer = doc.output('arraybuffer');
+  const blob = new Blob([arrayBuffer], { type: 'application/pdf' });
+  return { blob, pageCount, containsBangla, banglaWarning };
+}
+
 function triggerBlobDownload(blob: Blob, filename: string): void {
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -410,4 +667,14 @@ export function downloadTxt(filename: string, content: string): void {
 export async function downloadDocx(filename: string, report: StructuredReport): Promise<void> {
   const blob = await buildDocxBlob(report);
   triggerBlobDownload(blob, filename.endsWith('.docx') ? filename : `${filename}.docx`);
+}
+
+export async function downloadPdf(
+  filename: string,
+  report: StructuredReport
+): Promise<Omit<PdfBuildResult, 'blob'>> {
+  const { blob, pageCount, containsBangla, banglaWarning } = await buildPdfBlob(report);
+  const safeBase = slugifyFilename(filename.replace(/\.pdf$/i, ''), 'report');
+  triggerBlobDownload(blob, `${safeBase}.pdf`);
+  return { pageCount, containsBangla, banglaWarning };
 }

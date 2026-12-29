@@ -5,7 +5,7 @@ import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { createClient as createClient2 } from "@supabase/supabase-js";
-import { z as z3 } from "zod";
+import { z as z4 } from "zod";
 
 // src/config/toolRegistry.ts
 var TOOL_REGISTRY = [
@@ -745,6 +745,21 @@ var APPROVED_ROADMAP = [
 // src/utils/toolFilters.ts
 function canRoleAccessTool(role, tool) {
   return hasPermission(role, tool.requiredPermission) && meetsMinimumRole(role, tool.minimumRole);
+}
+function annotateToolsWithAccess(tools, role) {
+  return tools.map((tool) => {
+    const accessible = canRoleAccessTool(role, tool);
+    return {
+      ...tool,
+      accessible,
+      access: {
+        accessible,
+        minimumRole: tool.minimumRole,
+        requiredPermission: tool.requiredPermission,
+        evaluatedForRole: role
+      }
+    };
+  });
 }
 function filterTools(tools, criteria, activeRole, pinnedToolIds) {
   const normalizedQuery = criteria.query.trim().toLowerCase();
@@ -1644,9 +1659,30 @@ var roleUpdateBodySchema = z2.object({
   role: z2.enum(["super_admin", "admin_trainer", "team_member", "student_viewer"]),
   workspaceId: z2.string().uuid().optional()
 });
+var PROPOSAL_005 = "supabase/proposals/005_trainer_signoff_and_member_display_proposal.sql";
+var PROPOSAL_006 = "supabase/proposals/006_quiz_assessments_and_invitations_proposal.sql";
 var registrationPolicyCheckSchema = z2.object({
   requestedAccountType: z2.unknown()
 });
+var invitationCreateSchema = z2.object({
+  email: z2.string().trim().email().max(254),
+  intendedRole: z2.enum(["team_member", "student_viewer", "admin_trainer"]),
+  note: z2.string().max(400).optional().default(""),
+  expiresInDays: z2.number().int().min(1).max(60).optional().default(14)
+});
+var invitationPatchSchema = z2.object({
+  status: z2.enum(["revoked", "expired"])
+});
+var signoffUpsertSchema = z2.object({
+  learnerId: z2.string().uuid(),
+  moduleId: z2.string().trim().min(1).max(80),
+  status: z2.enum(["pending", "verified", "needs_review"]),
+  trainerNote: z2.string().max(1e3).optional().default("")
+});
+function isMissingRelationOrRpc(error) {
+  if (!error) return false;
+  return error.code === "42P01" || error.code === "42883" || error.code === "PGRST202" || error.code === "PGRST205" || /does not exist|schema cache|could not find the function/i.test(error.message ?? "");
+}
 function createAuthRoleRouter() {
   const router = Router2();
   router.get("/session-role", async (req, res) => {
@@ -1707,6 +1743,18 @@ function createWorkspaceRouter() {
         res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
         return;
       }
+      const directoryRes = await client.rpc("get_workspace_member_directory", {
+        target_workspace_id: workspaceUser.workspaceId
+      });
+      if (!directoryRes.error && Array.isArray(directoryRes.data)) {
+        res.json({
+          workspaceId: workspaceUser.workspaceId,
+          currentRole: workspaceUser.role,
+          displayNameAvailable: true,
+          members: directoryRes.data
+        });
+        return;
+      }
       const { data, error } = await client.from("workspace_members").select("workspace_id, user_id, role, invited_by, joined_at").eq("workspace_id", workspaceUser.workspaceId).order("joined_at", { ascending: true }).limit(100);
       if (error) {
         res.status(502).json({
@@ -1718,7 +1766,9 @@ function createWorkspaceRouter() {
       res.json({
         workspaceId: workspaceUser.workspaceId,
         currentRole: workspaceUser.role,
-        members: data ?? []
+        displayNameAvailable: false,
+        proposalFile: PROPOSAL_005,
+        members: (data ?? []).map((row) => ({ ...row, full_name: null }))
       });
     }
   );
@@ -1820,6 +1870,1629 @@ function createWorkspaceRouter() {
       res.json({ member: updated });
     }
   );
+  router.get(
+    "/audit-events",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const rawLimit = Number(req.query.limit ?? 50);
+      const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50;
+      const search = typeof req.query.q === "string" ? req.query.q.trim().toLowerCase() : "";
+      const { data, error } = await client.from("audit_events").select("*").eq("workspace_id", workspaceUser.workspaceId).order("created_at", { ascending: false }).limit(limit);
+      if (error) {
+        res.status(502).json({ error: "Unable to load audit events.", code: "AUDIT_LOOKUP_FAILED" });
+        return;
+      }
+      const events = (data ?? []).filter((ev) => {
+        if (!search) return true;
+        return ev.action.toLowerCase().includes(search) || ev.target_type.toLowerCase().includes(search) || (ev.target_id ?? "").toLowerCase().includes(search) || (ev.actor_id ?? "").toLowerCase().includes(search);
+      });
+      res.json({ events });
+    }
+  );
+  router.get(
+    "/invitations",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const { data, error } = await client.from("workspace_invitations").select("*").eq("workspace_id", workspaceUser.workspaceId).order("created_at", { ascending: false }).limit(100);
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: "Workspace invitations table is not provisioned yet. Review SQL Proposal 006 before applying.",
+          code: "MIGRATION_REQUIRED",
+          proposalFile: PROPOSAL_006
+        });
+        return;
+      }
+      if (error) {
+        res.status(502).json({ error: "Unable to load invitations.", code: "INVITATIONS_LOOKUP_FAILED" });
+        return;
+      }
+      res.json({ invitations: data ?? [] });
+    }
+  );
+  router.post(
+    "/invitations",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsed = invitationCreateSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "Invalid invitation payload. super_admin invitations are never permitted.",
+          code: "VALIDATION_ERROR",
+          details: parsed.error.flatten().fieldErrors
+        });
+        return;
+      }
+      if (parsed.data.intendedRole === "admin_trainer" && workspaceUser.role !== "super_admin") {
+        res.status(403).json({
+          error: "Only super_admin can invite admin_trainer members.",
+          code: "ROLE_FORBIDDEN"
+        });
+        return;
+      }
+      const expiresAt = new Date(
+        Date.now() + parsed.data.expiresInDays * 24 * 60 * 60 * 1e3
+      ).toISOString();
+      const { data, error } = await client.from("workspace_invitations").insert({
+        workspace_id: workspaceUser.workspaceId,
+        email: parsed.data.email.toLowerCase(),
+        intended_role: parsed.data.intendedRole,
+        status: "pending",
+        note: parsed.data.note.trim(),
+        invited_by: workspaceUser.userId,
+        expires_at: expiresAt
+      }).select("*").single();
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: "Workspace invitations table is not provisioned yet. Review SQL Proposal 006 before applying.",
+          code: "MIGRATION_REQUIRED",
+          proposalFile: PROPOSAL_006
+        });
+        return;
+      }
+      if (error || !data) {
+        const status = error?.code === "42501" ? 403 : error?.code === "22023" ? 400 : 502;
+        const code = error?.code === "42501" ? "ROLE_FORBIDDEN" : error?.code === "22023" ? "VALIDATION_ERROR" : "INVITATION_CREATE_FAILED";
+        res.status(status).json({ error: error?.message || "Unable to create invitation.", code });
+        return;
+      }
+      await client.from("audit_events").insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: "member.invitation_created",
+        target_type: "workspace_invitation",
+        target_id: String(data.id),
+        metadata: { intendedRole: parsed.data.intendedRole, expiresAt }
+      });
+      res.status(201).json({ invitation: data });
+    }
+  );
+  router.patch(
+    "/invitations/:invitationId",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const idParsed = uuidSchema.safeParse(req.params.invitationId);
+      const bodyParsed = invitationPatchSchema.safeParse(req.body);
+      if (!idParsed.success || !bodyParsed.success) {
+        res.status(400).json({ error: "Invalid invitation update request.", code: "VALIDATION_ERROR" });
+        return;
+      }
+      const { data, error } = await client.from("workspace_invitations").update({ status: bodyParsed.data.status }).eq("id", idParsed.data).eq("workspace_id", workspaceUser.workspaceId).select("*").maybeSingle();
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: "Workspace invitations table is not provisioned yet. Review SQL Proposal 006 before applying.",
+          code: "MIGRATION_REQUIRED",
+          proposalFile: PROPOSAL_006
+        });
+        return;
+      }
+      if (error) {
+        res.status(error.code === "42501" ? 403 : 502).json({
+          error: error.code === "42501" ? "You are not permitted to modify this invitation." : "Unable to update invitation.",
+          code: error.code === "42501" ? "ROLE_FORBIDDEN" : "INVITATION_UPDATE_FAILED"
+        });
+        return;
+      }
+      if (!data) {
+        res.status(404).json({ error: "Invitation not found or not permitted.", code: "INVITATION_NOT_FOUND" });
+        return;
+      }
+      await client.from("audit_events").insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: `member.invitation_${bodyParsed.data.status}`,
+        target_type: "workspace_invitation",
+        target_id: idParsed.data
+      });
+      res.json({ invitation: data });
+    }
+  );
+  router.get(
+    "/signoffs",
+    requireWorkspaceRole(ALL_WORKSPACE_ROLES),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const isTrainer = workspaceUser.role === "super_admin" || workspaceUser.role === "admin_trainer";
+      let query = client.from("training_syllabus_signoffs").select("*").eq("workspace_id", workspaceUser.workspaceId).order("reviewed_at", { ascending: false }).limit(200);
+      if (!isTrainer) {
+        query = query.eq("learner_id", workspaceUser.userId);
+      }
+      const { data, error } = await query;
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: "Trainer sign-off table is not provisioned yet. Review SQL Proposal 005 before applying.",
+          code: "MIGRATION_REQUIRED",
+          proposalFile: PROPOSAL_005
+        });
+        return;
+      }
+      if (error) {
+        res.status(502).json({ error: "Unable to load trainer sign-offs.", code: "SIGNOFF_LOOKUP_FAILED" });
+        return;
+      }
+      res.json({ signoffs: data ?? [] });
+    }
+  );
+  router.post(
+    "/signoffs",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsed = signoffUpsertSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "Invalid trainer sign-off payload.",
+          code: "VALIDATION_ERROR",
+          details: parsed.error.flatten().fieldErrors
+        });
+        return;
+      }
+      const { data: existingSignoff, error: lookupError } = await client.from("training_syllabus_signoffs").select("id").eq("workspace_id", workspaceUser.workspaceId).eq("learner_id", parsed.data.learnerId).eq("module_id", parsed.data.moduleId).maybeSingle();
+      if (isMissingRelationOrRpc(lookupError)) {
+        res.status(503).json({
+          error: "Trainer sign-off table is not provisioned yet. Review SQL Proposal 005 before applying.",
+          code: "MIGRATION_REQUIRED",
+          proposalFile: PROPOSAL_005
+        });
+        return;
+      }
+      if (lookupError) {
+        res.status(lookupError.code === "42501" ? 403 : 502).json({
+          error: lookupError.message || "Unable to inspect existing trainer sign-off.",
+          code: lookupError.code === "42501" ? "ROLE_FORBIDDEN" : "SIGNOFF_LOOKUP_FAILED"
+        });
+        return;
+      }
+      const trimmedNote = parsed.data.trainerNote.trim();
+      const { data, error } = existingSignoff ? await client.from("training_syllabus_signoffs").update({
+        status: parsed.data.status,
+        trainer_note: trimmedNote
+      }).eq("id", existingSignoff.id).eq("workspace_id", workspaceUser.workspaceId).select("*").single() : await client.from("training_syllabus_signoffs").insert({
+        workspace_id: workspaceUser.workspaceId,
+        learner_id: parsed.data.learnerId,
+        module_id: parsed.data.moduleId,
+        status: parsed.data.status,
+        trainer_note: trimmedNote
+      }).select("*").single();
+      if (isMissingRelationOrRpc(error)) {
+        res.status(503).json({
+          error: "Trainer sign-off table is not provisioned yet. Review SQL Proposal 005 before applying.",
+          code: "MIGRATION_REQUIRED",
+          proposalFile: PROPOSAL_005
+        });
+        return;
+      }
+      if (error || !data) {
+        res.status(error?.code === "42501" ? 403 : 502).json({
+          error: error?.message || "Unable to save trainer sign-off.",
+          code: error?.code === "42501" ? "ROLE_FORBIDDEN" : "SIGNOFF_SAVE_FAILED"
+        });
+        return;
+      }
+      await client.from("audit_events").insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: "training.signoff_updated",
+        target_type: "training_syllabus_signoff",
+        target_id: String(data.id),
+        metadata: {
+          learnerId: parsed.data.learnerId,
+          moduleId: parsed.data.moduleId,
+          status: parsed.data.status
+        }
+      });
+      res.json({ signoff: data });
+    }
+  );
+  return router;
+}
+
+// server/routes/assessmentRoutes.ts
+import { Router as Router3 } from "express";
+import { z as z3 } from "zod";
+
+// src/utils/quizEngine.ts
+var OBJECTIVE_TYPES = /* @__PURE__ */ new Set(["mcq", "multi_select", "true_false"]);
+function isObjectiveQuestionType(type) {
+  return OBJECTIVE_TYPES.has(type);
+}
+function calculateQuizMaxScore(questions) {
+  return round2(
+    questions.reduce((sum, q) => sum + (Number.isFinite(q.marks) && q.marks > 0 ? q.marks : 0), 0)
+  );
+}
+function round2(n) {
+  return Math.round(n * 100) / 100;
+}
+function normalizeAnswerList(value) {
+  if (Array.isArray(value)) {
+    return Array.from(new Set(value.map((v) => String(v).trim()).filter(Boolean))).sort();
+  }
+  if (typeof value === "string" && value.trim()) {
+    return [value.trim()];
+  }
+  return [];
+}
+function stripQuizAnswersForStudent(quiz) {
+  return {
+    id: quiz.id,
+    workspaceId: quiz.workspaceId,
+    title: quiz.title,
+    description: quiz.description,
+    status: quiz.status,
+    settings: {
+      ...quiz.settings,
+      assignedUserIds: []
+    },
+    questions: quiz.questions.map((q) => ({
+      id: q.id,
+      type: q.type,
+      category: q.category,
+      difficulty: q.difficulty,
+      prompt: q.prompt,
+      options: q.options.map((o) => ({ id: o.id, label: o.label })),
+      marks: q.marks,
+      negativeMarks: q.negativeMarks
+    })),
+    createdAt: quiz.createdAt,
+    updatedAt: quiz.updatedAt
+  };
+}
+function validateQuizForPublish(quiz) {
+  const errors = [];
+  if (quiz.title.trim().length < 3) {
+    errors.push("Quiz title must be at least 3 characters.");
+  }
+  if (quiz.questions.length === 0) {
+    errors.push("Add at least one question before publishing.");
+  }
+  if (quiz.settings.startsAt && quiz.settings.endsAt && new Date(quiz.settings.endsAt).getTime() <= new Date(quiz.settings.startsAt).getTime()) {
+    errors.push("End date must be after start date.");
+  }
+  if (quiz.settings.maxAttempts < 1 || quiz.settings.maxAttempts > 20) {
+    errors.push("Attempt limit must be between 1 and 20.");
+  }
+  quiz.questions.forEach((q, idx) => {
+    const label = `Question ${idx + 1}`;
+    if (q.prompt.trim().length < 3) {
+      errors.push(`${label}: prompt is required.`);
+    }
+    if (!Number.isFinite(q.marks) || q.marks <= 0) {
+      errors.push(`${label}: marks must be greater than 0.`);
+    }
+    if (q.negativeMarks < 0 || q.negativeMarks > q.marks) {
+      errors.push(`${label}: negative marks must be between 0 and question marks.`);
+    }
+    if ((q.type === "mcq" || q.type === "multi_select") && q.options.length < 2) {
+      errors.push(`${label}: provide at least 2 options.`);
+    }
+    if (q.type === "mcq" && q.correctAnswers.length !== 1) {
+      errors.push(`${label}: select exactly 1 correct option.`);
+    }
+    if (q.type === "multi_select" && q.correctAnswers.length < 1) {
+      errors.push(`${label}: select at least 1 correct option.`);
+    }
+    if (q.type === "true_false" && (q.correctAnswers.length !== 1 || !["true", "false"].includes(q.correctAnswers[0].toLowerCase()))) {
+      errors.push(`${label}: choose True or False as the correct answer.`);
+    }
+  });
+  return errors;
+}
+function evaluateAttemptEligibility(input) {
+  const nowMs = (input.now ?? /* @__PURE__ */ new Date()).getTime();
+  if (!input.isAssigned) {
+    return {
+      allowed: false,
+      isLate: false,
+      code: "NOT_ASSIGNED",
+      message: "This quiz is not assigned to your account."
+    };
+  }
+  if (input.quiz.status !== "published") {
+    return {
+      allowed: false,
+      isLate: false,
+      code: "NOT_PUBLISHED",
+      message: "This quiz is not currently open for submissions."
+    };
+  }
+  if (input.quiz.settings.startsAt) {
+    const startMs = new Date(input.quiz.settings.startsAt).getTime();
+    if (Number.isFinite(startMs) && nowMs < startMs) {
+      return {
+        allowed: false,
+        isLate: false,
+        code: "NOT_STARTED",
+        message: "This quiz has not opened yet."
+      };
+    }
+  }
+  let isLate = false;
+  if (input.quiz.settings.endsAt) {
+    const endMs = new Date(input.quiz.settings.endsAt).getTime();
+    if (Number.isFinite(endMs) && nowMs > endMs) {
+      if (!input.quiz.settings.allowLateSubmissions) {
+        return {
+          allowed: false,
+          isLate: true,
+          code: "WINDOW_CLOSED",
+          message: "The deadline for this quiz has passed and late submissions are disabled."
+        };
+      }
+      isLate = true;
+    }
+  }
+  if (input.existingAttempts >= input.quiz.settings.maxAttempts) {
+    return {
+      allowed: false,
+      isLate,
+      code: "ATTEMPT_LIMIT_REACHED",
+      message: `Maximum attempt limit (${input.quiz.settings.maxAttempts}) reached.`
+    };
+  }
+  return { allowed: true, isLate };
+}
+function gradeQuizSubmission(quiz, answers) {
+  let objectiveScore = 0;
+  let requiresAnyManual = false;
+  const maxScore = calculateQuizMaxScore(quiz.questions);
+  const questionGrades = quiz.questions.map((q) => {
+    const rawResponse = answers[q.id] ?? "";
+    const isObjective = isObjectiveQuestionType(q.type);
+    if (!isObjective) {
+      requiresAnyManual = true;
+      return {
+        questionId: q.id,
+        type: q.type,
+        response: rawResponse,
+        isObjective: false,
+        autoGraded: false,
+        isCorrect: null,
+        maxMarks: q.marks,
+        awardedMarks: 0,
+        manualScore: null,
+        feedback: "",
+        requiresManualReview: true
+      };
+    }
+    const expected = normalizeAnswerList(q.correctAnswers).map((v) => v.toLowerCase());
+    const provided = normalizeAnswerList(rawResponse).map((v) => v.toLowerCase());
+    const unanswered = provided.length === 0;
+    const isCorrect = !unanswered && expected.length === provided.length && expected.every((v, idx) => v === provided[idx]);
+    const awardedMarks = unanswered ? 0 : isCorrect ? q.marks : q.negativeMarks > 0 ? -q.negativeMarks : 0;
+    objectiveScore += awardedMarks;
+    return {
+      questionId: q.id,
+      type: q.type,
+      response: rawResponse,
+      isObjective: true,
+      autoGraded: true,
+      isCorrect: unanswered ? false : isCorrect,
+      maxMarks: q.marks,
+      awardedMarks: round2(awardedMarks),
+      manualScore: null,
+      feedback: "",
+      requiresManualReview: false
+    };
+  });
+  const clampedObjective = round2(Math.max(0, objectiveScore));
+  const totalScore = clampedObjective;
+  const percentage = maxScore > 0 ? round2(totalScore / maxScore * 100) : 0;
+  const gradingStatus = requiresAnyManual ? "pending_review" : "auto_graded";
+  const passed = requiresAnyManual ? null : percentage >= quiz.settings.passPercent;
+  return {
+    questionGrades,
+    objectiveScore: clampedObjective,
+    manualScore: 0,
+    totalScore,
+    maxScore,
+    percentage,
+    passed,
+    gradingStatus
+  };
+}
+function applyManualGrades(input) {
+  let objectiveSum = 0;
+  let manualSum = 0;
+  let anyPending = false;
+  const maxScore = calculateQuizMaxScore(input.quiz.questions);
+  const updatedGrades = input.submission.questionGrades.map((g) => {
+    if (g.isObjective) {
+      objectiveSum += g.awardedMarks;
+      const overrideFeedback = input.scores[g.questionId]?.feedback;
+      return typeof overrideFeedback === "string" ? { ...g, feedback: overrideFeedback } : g;
+    }
+    const patch = input.scores[g.questionId];
+    if (patch && Number.isFinite(patch.score)) {
+      const clamped = round2(Math.max(0, Math.min(g.maxMarks, patch.score)));
+      manualSum += clamped;
+      return {
+        ...g,
+        manualScore: clamped,
+        awardedMarks: clamped,
+        feedback: typeof patch.feedback === "string" ? patch.feedback : g.feedback,
+        requiresManualReview: false
+      };
+    }
+    if (g.manualScore !== null && Number.isFinite(g.manualScore)) {
+      manualSum += g.manualScore;
+      return g;
+    }
+    anyPending = true;
+    return g;
+  });
+  const clampedObjective = round2(Math.max(0, objectiveSum));
+  const clampedManual = round2(Math.max(0, manualSum));
+  const totalScore = round2(Math.max(0, Math.min(maxScore, clampedObjective + clampedManual)));
+  const percentage = maxScore > 0 ? round2(totalScore / maxScore * 100) : 0;
+  return {
+    ...input.submission,
+    questionGrades: updatedGrades,
+    objectiveScore: clampedObjective,
+    manualScore: clampedManual,
+    totalScore,
+    maxScore,
+    percentage,
+    gradingStatus: anyPending ? "pending_review" : "graded",
+    passed: anyPending ? null : percentage >= input.quiz.settings.passPercent,
+    overallFeedback: typeof input.overallFeedback === "string" ? input.overallFeedback.trim().slice(0, 2e3) : input.submission.overallFeedback,
+    gradedAt: (/* @__PURE__ */ new Date()).toISOString()
+  };
+}
+function buildQuizResultsReport(quiz, submissions, locale = "en") {
+  const isBn = locale === "bn";
+  const avgPercent = submissions.length > 0 ? round2(submissions.reduce((sum, s) => sum + s.percentage, 0) / submissions.length) : 0;
+  return {
+    title: isBn ? `${quiz.title} \u2014 \u09AB\u09B2\u09BE\u09AB\u09B2 \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F` : `${quiz.title} \u2014 Results Report`,
+    generatedAt: (/* @__PURE__ */ new Date()).toISOString().slice(0, 10),
+    locale,
+    executiveSummary: isBn ? `\u09AE\u09CB\u099F \u099C\u09AE\u09BE: ${submissions.length} | \u0997\u09A1\u09BC \u09B8\u09CD\u0995\u09CB\u09B0: ${avgPercent}% | \u09AA\u09BE\u09B8\u09C7\u09B0 \u09B9\u09BE\u09B0 \u09B8\u09C0\u09AE\u09BE: ${quiz.settings.passPercent}%` : `Total submissions: ${submissions.length} | Average score: ${avgPercent}% | Pass mark: ${quiz.settings.passPercent}%`,
+    sections: [
+      {
+        heading: isBn ? "\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0\u09A6\u09C7\u09B0 \u09AB\u09B2\u09BE\u09AB\u09B2" : "Student Submissions",
+        table: {
+          headers: isBn ? ["\u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0", "\u099A\u09C7\u09B7\u09CD\u099F\u09BE", "\u0985\u09AC\u09B8\u09CD\u09A5\u09BE", "\u09A8\u09AE\u09CD\u09AC\u09B0", "\u09B6\u09A4\u0995\u09B0\u09BE", "\u09AC\u09BF\u09B2\u09AE\u09CD\u09AC\u09BF\u09A4", "\u099C\u09AE\u09BE\u09B0 \u09B8\u09AE\u09AF\u09BC"] : ["Student", "Attempt", "Status", "Score", "Percent", "Late", "Submitted"],
+          rows: submissions.map((s) => [
+            s.studentName || s.studentUserId.slice(0, 8),
+            String(s.attemptNumber),
+            s.gradingStatus,
+            `${s.totalScore} / ${s.maxScore}`,
+            `${s.percentage}%`,
+            s.isLate ? isBn ? "\u09B9\u09CD\u09AF\u09BE\u0981" : "Yes" : isBn ? "\u09A8\u09BE" : "No",
+            s.submittedAt.slice(0, 16).replace("T", " ")
+          ])
+        }
+      }
+    ]
+  };
+}
+
+// src/utils/exportEngine.ts
+import {
+  AlignmentType,
+  BorderStyle,
+  Document,
+  HeadingLevel,
+  Packer,
+  Paragraph,
+  Table,
+  TableCell,
+  TableRow,
+  TextRun,
+  WidthType
+} from "docx";
+import { jsPDF } from "jspdf";
+import autoTable from "jspdf-autotable";
+
+// src/utils/wooCsvFormatter.ts
+function sanitizeCsvCell(raw) {
+  const str = String(raw ?? "");
+  const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+  const escaped = safe.replaceAll('"', '""');
+  return `"${escaped}"`;
+}
+
+// src/utils/exportEngine.ts
+function rowsToCsvString(headers, rows) {
+  const headerLine = headers.map((h) => sanitizeCsvCell(String(h))).join(",");
+  const lines = rows.map((row) => row.map((cell) => sanitizeCsvCell(String(cell ?? ""))).join(","));
+  return [headerLine, ...lines].join("\r\n");
+}
+function reportToCsvString(report) {
+  let maxTableCols = 2;
+  for (const section of report.sections) {
+    if (section.table) {
+      if (section.table.headers.length > maxTableCols) {
+        maxTableCols = section.table.headers.length;
+      }
+      for (const r of section.table.rows) {
+        if (r.length > maxTableCols) {
+          maxTableCols = r.length;
+        }
+      }
+    }
+  }
+  const headers = [
+    "Section",
+    ...Array.from({ length: maxTableCols }, (_, idx) => {
+      if (idx === 0) return "Item / Column 1";
+      if (idx === 1) return "Detail / Column 2";
+      return `Column ${idx + 1}`;
+    })
+  ];
+  const padRow = (cells) => {
+    const out = cells.slice(0, maxTableCols + 1);
+    while (out.length < maxTableCols + 1) out.push("");
+    return out;
+  };
+  const rows = [];
+  if (report.executiveSummary) {
+    rows.push(padRow(["Executive Summary", report.title, report.executiveSummary, report.clientName ?? ""]));
+  }
+  for (const section of report.sections) {
+    if (section.body) {
+      rows.push(padRow([section.heading, "Summary", section.body]));
+    }
+    if (section.bullets?.length) {
+      for (const b of section.bullets) {
+        rows.push(padRow([section.heading, "Item", b]));
+      }
+    }
+    if (section.table) {
+      rows.push(padRow([section.heading, ...section.table.headers]));
+      for (const r of section.table.rows) {
+        rows.push(padRow([section.heading, ...r]));
+      }
+    }
+  }
+  return rowsToCsvString(headers, rows);
+}
+
+// server/routes/assessmentRoutes.ts
+var PROPOSAL_0062 = "supabase/proposals/006_quiz_assessments_and_invitations_proposal.sql";
+var uuidSchema2 = z3.string().uuid();
+var questionOptionSchema = z3.object({
+  id: z3.string().min(1).max(60),
+  label: z3.string().min(1).max(400)
+});
+var questionInputSchema = z3.object({
+  id: z3.string().min(1).max(80).optional(),
+  type: z3.enum(["mcq", "multi_select", "true_false", "short_answer", "long_answer", "practical"]),
+  category: z3.string().max(80).optional().default("General"),
+  difficulty: z3.enum(["easy", "medium", "hard"]).optional().default("medium"),
+  prompt: z3.string().min(1).max(4e3),
+  options: z3.array(questionOptionSchema).max(12).optional().default([]),
+  correctAnswers: z3.array(z3.string().max(400)).max(12).optional().default([]),
+  explanation: z3.string().max(2e3).optional().default(""),
+  rubric: z3.string().max(2e3).optional().default(""),
+  marks: z3.number().positive().max(1e3).default(1),
+  negativeMarks: z3.number().min(0).max(1e3).default(0)
+});
+var quizPayloadSchema = z3.object({
+  title: z3.string().min(3).max(160),
+  description: z3.string().max(2e3).optional().default(""),
+  status: z3.enum(["draft", "published", "closed", "archived"]).optional().default("draft"),
+  settings: z3.object({
+    instructions: z3.string().max(4e3).optional().default(""),
+    timeLimitMinutes: z3.number().int().min(1).max(480).nullable().optional().default(null),
+    startsAt: z3.string().datetime({ offset: true }).nullable().optional().default(null),
+    endsAt: z3.string().datetime({ offset: true }).nullable().optional().default(null),
+    maxAttempts: z3.number().int().min(1).max(20).optional().default(1),
+    allowLateSubmissions: z3.boolean().optional().default(false),
+    releaseResults: z3.boolean().optional().default(false),
+    passPercent: z3.number().min(0).max(100).optional().default(60),
+    audienceLabel: z3.string().max(160).optional().default("All assigned learners"),
+    assignedUserIds: z3.array(z3.string().uuid()).max(200).optional().default([])
+  }),
+  questions: z3.array(questionInputSchema).max(100)
+}).refine(
+  (data) => {
+    if (!data.settings.startsAt || !data.settings.endsAt) return true;
+    return new Date(data.settings.endsAt).getTime() > new Date(data.settings.startsAt).getTime();
+  },
+  { message: "End date must be after start date.", path: ["settings", "endsAt"] }
+);
+var submissionBodySchema = z3.object({
+  answers: z3.record(z3.string(), z3.union([z3.string().max(8e3), z3.array(z3.string().max(400)).max(12)]))
+});
+var manualGradeBodySchema = z3.object({
+  scores: z3.record(
+    z3.string(),
+    z3.object({
+      score: z3.number().min(0).max(1e3),
+      feedback: z3.string().max(1e3).optional()
+    })
+  ),
+  overallFeedback: z3.string().max(2e3).optional()
+});
+function isMigrationMissingError(error) {
+  if (!error) return false;
+  return error.code === "42P01" || error.code === "42883" || error.code === "PGRST202" || error.code === "PGRST205" || /does not exist|schema cache|could not find the function/i.test(error.message ?? "");
+}
+function mapStudentRpcRowToProjection(row) {
+  const resultsReleased = Boolean(row.results_released);
+  const base = {
+    resultsReleased,
+    submissionId: String(row.submission_id),
+    attemptNumber: Number(row.attempt_number ?? 1),
+    submittedAt: String(row.submitted_at ?? (/* @__PURE__ */ new Date()).toISOString()),
+    isLate: Boolean(row.is_late),
+    gradingStatus: row.grading_status ?? "pending_review"
+  };
+  if (!resultsReleased) {
+    return base;
+  }
+  return {
+    ...base,
+    totalScore: row.total_score !== null && row.total_score !== void 0 ? Number(row.total_score) : 0,
+    maxScore: row.max_score !== null && row.max_score !== void 0 ? Number(row.max_score) : 0,
+    percentage: row.percentage !== null && row.percentage !== void 0 ? Number(row.percentage) : 0,
+    passed: typeof row.passed === "boolean" ? row.passed : null,
+    overallFeedback: typeof row.overall_feedback === "string" ? row.overall_feedback : "",
+    explanations: Array.isArray(row.explanations) ? row.explanations : []
+  };
+}
+function sendMigrationMissing(res) {
+  res.status(503).json({
+    error: "Quiz assessment database tables are not provisioned yet. Review SQL Proposal 006 before applying.",
+    code: "MIGRATION_REQUIRED",
+    proposalFile: PROPOSAL_0062
+  });
+}
+function isTrainerRole(role) {
+  return role === "super_admin" || role === "admin_trainer";
+}
+function rowToQuizRecord(row, questions, assignedUserIds) {
+  return {
+    id: String(row.id),
+    workspaceId: String(row.workspace_id),
+    title: String(row.title),
+    description: String(row.description ?? ""),
+    status: row.status ?? "draft",
+    settings: {
+      instructions: String(row.instructions ?? ""),
+      timeLimitMinutes: typeof row.time_limit_minutes === "number" ? row.time_limit_minutes : null,
+      startsAt: typeof row.starts_at === "string" ? row.starts_at : null,
+      endsAt: typeof row.ends_at === "string" ? row.ends_at : null,
+      maxAttempts: Number(row.max_attempts ?? 1),
+      allowLateSubmissions: Boolean(row.allow_late_submissions),
+      releaseResults: Boolean(row.release_results),
+      passPercent: Number(row.pass_percent ?? 60),
+      audienceLabel: String(row.audience_label ?? "All assigned learners"),
+      assignedUserIds
+    },
+    questions,
+    createdBy: typeof row.created_by === "string" ? row.created_by : void 0,
+    createdAt: String(row.created_at ?? (/* @__PURE__ */ new Date()).toISOString()),
+    updatedAt: String(row.updated_at ?? (/* @__PURE__ */ new Date()).toISOString())
+  };
+}
+function rowToQuestion(row) {
+  return {
+    id: String(row.id),
+    type: row.question_type ?? "mcq",
+    category: String(row.category ?? "General"),
+    difficulty: row.difficulty ?? "medium",
+    prompt: String(row.prompt ?? ""),
+    options: Array.isArray(row.options) ? row.options : [],
+    correctAnswers: Array.isArray(row.correct_answers) ? row.correct_answers : [],
+    explanation: String(row.explanation ?? ""),
+    rubric: String(row.rubric ?? ""),
+    marks: Number(row.marks ?? 1),
+    negativeMarks: Number(row.negative_marks ?? 0)
+  };
+}
+function rowToSubmission(row) {
+  return {
+    id: String(row.id),
+    quizId: String(row.quiz_id),
+    studentUserId: String(row.student_user_id),
+    attemptNumber: Number(row.attempt_number ?? 1),
+    answers: row.answers && typeof row.answers === "object" ? row.answers : {},
+    questionGrades: Array.isArray(row.question_grades) ? row.question_grades : [],
+    objectiveScore: Number(row.objective_score ?? 0),
+    manualScore: Number(row.manual_score ?? 0),
+    totalScore: Number(row.total_score ?? 0),
+    maxScore: Number(row.max_score ?? 0),
+    percentage: Number(row.percentage ?? 0),
+    passed: typeof row.passed === "boolean" ? row.passed : null,
+    gradingStatus: row.grading_status ?? "pending_review",
+    isLate: Boolean(row.is_late),
+    overallFeedback: String(row.overall_feedback ?? ""),
+    submittedAt: String(row.submitted_at ?? (/* @__PURE__ */ new Date()).toISOString()),
+    gradedAt: typeof row.graded_at === "string" ? row.graded_at : null,
+    gradedBy: typeof row.graded_by === "string" ? row.graded_by : null
+  };
+}
+function createAssessmentRouter() {
+  const router = Router3();
+  router.get(
+    "/quizzes",
+    requireWorkspaceRole(ALL_WORKSPACE_ROLES),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const trainer = isTrainerRole(workspaceUser.role);
+      const { data: quizRows, error: quizErr } = await client.from("assessment_quizzes").select("*").eq("workspace_id", workspaceUser.workspaceId).order("updated_at", { ascending: false }).limit(100);
+      if (isMigrationMissingError(quizErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (quizErr) {
+        res.status(502).json({ error: "Unable to load quizzes.", code: "QUIZ_LOOKUP_FAILED" });
+        return;
+      }
+      const rows = quizRows ?? [];
+      if (!trainer) {
+        const subCounts = /* @__PURE__ */ new Map();
+        const attemptLookups = await Promise.all(
+          rows.map(async (r) => {
+            const qid = String(r.id);
+            const { data: mySubs, error: subErr } = await client.rpc("get_my_quiz_submissions", {
+              target_quiz_id: qid
+            });
+            return { qid, count: Array.isArray(mySubs) ? mySubs.length : 0, error: subErr };
+          })
+        );
+        const missingRpc = attemptLookups.find((item) => isMigrationMissingError(item.error));
+        if (missingRpc) {
+          sendMigrationMissing(res);
+          return;
+        }
+        const failedLookup = attemptLookups.find((item) => item.error);
+        if (failedLookup) {
+          res.status(502).json({
+            error: "Unable to load quiz attempt history.",
+            code: "SUBMISSIONS_LOOKUP_FAILED"
+          });
+          return;
+        }
+        for (const item of attemptLookups) {
+          subCounts.set(item.qid, item.count);
+        }
+        res.json({
+          mode: "student",
+          quizzes: rows.map((r) => ({
+            ...stripQuizAnswersForStudent(rowToQuizRecord(r, [], [])),
+            attemptCount: subCounts.get(String(r.id)) ?? 0
+          }))
+        });
+        return;
+      }
+      const quizIds = rows.map((r) => String(r.id));
+      const [{ data: qRows }, { data: aRows }] = quizIds.length > 0 ? await Promise.all([
+        client.from("assessment_questions").select("*").in("quiz_id", quizIds).order("sort_order", { ascending: true }),
+        client.from("assessment_assignments").select("*").in("quiz_id", quizIds)
+      ]) : [{ data: [] }, { data: [] }];
+      const questionsByQuiz = /* @__PURE__ */ new Map();
+      for (const qr of qRows ?? []) {
+        const qid = String(qr.quiz_id);
+        const list = questionsByQuiz.get(qid) ?? [];
+        list.push(rowToQuestion(qr));
+        questionsByQuiz.set(qid, list);
+      }
+      const assigneesByQuiz = /* @__PURE__ */ new Map();
+      for (const ar of aRows ?? []) {
+        if (typeof ar.student_user_id === "string") {
+          const qid = String(ar.quiz_id);
+          const list = assigneesByQuiz.get(qid) ?? [];
+          list.push(ar.student_user_id);
+          assigneesByQuiz.set(qid, list);
+        }
+      }
+      res.json({
+        mode: "trainer",
+        quizzes: rows.map((r) => {
+          const id = String(r.id);
+          return rowToQuizRecord(r, questionsByQuiz.get(id) ?? [], assigneesByQuiz.get(id) ?? []);
+        })
+      });
+    }
+  );
+  router.post(
+    "/quizzes",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsed = quizPayloadSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "Invalid quiz payload.",
+          code: "VALIDATION_ERROR",
+          details: parsed.error.flatten().fieldErrors
+        });
+        return;
+      }
+      const data = parsed.data;
+      if (data.status === "published") {
+        const errs = validateQuizForPublish({
+          title: data.title,
+          settings: data.settings,
+          questions: data.questions.map((q, idx) => ({
+            ...q,
+            id: q.id ?? `q-${idx}`
+          }))
+        });
+        if (errs.length > 0) {
+          res.status(400).json({ error: errs[0], errors: errs, code: "PUBLISH_VALIDATION_FAILED" });
+          return;
+        }
+      }
+      const { data: created, error: createErr } = await client.from("assessment_quizzes").insert({
+        workspace_id: workspaceUser.workspaceId,
+        title: data.title.trim(),
+        description: data.description.trim(),
+        instructions: data.settings.instructions.trim(),
+        status: data.status,
+        time_limit_minutes: data.settings.timeLimitMinutes,
+        starts_at: data.settings.startsAt,
+        ends_at: data.settings.endsAt,
+        max_attempts: data.settings.maxAttempts,
+        allow_late_submissions: data.settings.allowLateSubmissions,
+        release_results: data.settings.releaseResults,
+        pass_percent: data.settings.passPercent,
+        audience_label: data.settings.audienceLabel.trim() || "All assigned learners",
+        created_by: workspaceUser.userId
+      }).select("*").single();
+      if (isMigrationMissingError(createErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (createErr || !created) {
+        res.status(502).json({ error: createErr?.message || "Unable to create quiz.", code: "QUIZ_CREATE_FAILED" });
+        return;
+      }
+      const quizId = String(created.id);
+      if (data.questions.length > 0) {
+        const qInserts = data.questions.map((q, idx) => ({
+          quiz_id: quizId,
+          workspace_id: workspaceUser.workspaceId,
+          sort_order: idx,
+          question_type: q.type,
+          category: q.category,
+          difficulty: q.difficulty,
+          prompt: q.prompt,
+          options: q.options,
+          correct_answers: q.correctAnswers,
+          explanation: q.explanation,
+          rubric: q.rubric,
+          marks: q.marks,
+          negative_marks: Math.min(q.negativeMarks, q.marks)
+        }));
+        const { error: qErr } = await client.from("assessment_questions").insert(qInserts);
+        if (qErr) {
+          res.status(502).json({ error: qErr.message || "Unable to save quiz questions.", code: "QUESTIONS_SAVE_FAILED" });
+          return;
+        }
+      }
+      const uniqueAssignedIds = Array.from(new Set(data.settings.assignedUserIds));
+      const assignmentRows = uniqueAssignedIds.length > 0 ? uniqueAssignedIds.map((uid) => ({
+        quiz_id: quizId,
+        workspace_id: workspaceUser.workspaceId,
+        student_user_id: uid,
+        assigned_by: workspaceUser.userId
+      })) : [
+        {
+          quiz_id: quizId,
+          workspace_id: workspaceUser.workspaceId,
+          student_user_id: null,
+          assigned_by: workspaceUser.userId
+        }
+      ];
+      const { error: assignErr } = await client.from("assessment_assignments").insert(assignmentRows);
+      if (isMigrationMissingError(assignErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (assignErr) {
+        const status = assignErr.code === "42501" ? 403 : assignErr.code === "23505" ? 409 : 502;
+        res.status(status).json({
+          error: assignErr.message || "Unable to save quiz assignments.",
+          code: "ASSIGNMENTS_SAVE_FAILED"
+        });
+        return;
+      }
+      await client.from("audit_events").insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: "assessment.quiz_created",
+        target_type: "assessment_quiz",
+        target_id: quizId,
+        metadata: { status: data.status, questionCount: data.questions.length }
+      });
+      res.status(201).json({
+        quiz: rowToQuizRecord(
+          created,
+          data.questions.map((q, idx) => ({ ...q, id: q.id ?? `q-${idx}` })),
+          data.settings.assignedUserIds
+        )
+      });
+    }
+  );
+  router.get(
+    "/quizzes/:quizId/take",
+    requireWorkspaceRole(ALL_WORKSPACE_ROLES),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsedId = uuidSchema2.safeParse(req.params.quizId);
+      if (!parsedId.success) {
+        res.status(400).json({ error: "Invalid quiz ID.", code: "INVALID_QUIZ_ID" });
+        return;
+      }
+      const { data: quizRow, error: quizErr } = await client.from("assessment_quizzes").select("*").eq("id", parsedId.data).eq("workspace_id", workspaceUser.workspaceId).maybeSingle();
+      if (isMigrationMissingError(quizErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (!quizRow) {
+        res.status(404).json({ error: "Quiz not found or not assigned.", code: "QUIZ_NOT_FOUND" });
+        return;
+      }
+      const { data: existingSubs, error: subRpcErr } = await client.rpc(
+        "get_my_quiz_submissions",
+        { target_quiz_id: parsedId.data }
+      );
+      if (isMigrationMissingError(subRpcErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (subRpcErr) {
+        res.status(502).json({
+          error: "Unable to check existing quiz attempts.",
+          code: "SUBMISSIONS_LOOKUP_FAILED"
+        });
+        return;
+      }
+      const attemptCount = Array.isArray(existingSubs) ? existingSubs.length : 0;
+      const quizRecord = rowToQuizRecord(quizRow, [], []);
+      const eligibility = evaluateAttemptEligibility({
+        quiz: quizRecord,
+        existingAttempts: attemptCount,
+        isAssigned: true
+      });
+      const { data: safeQuestions, error: rpcErr } = await client.rpc(
+        "get_student_quiz_questions",
+        { target_quiz_id: parsedId.data }
+      );
+      if (isMigrationMissingError(rpcErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (rpcErr) {
+        res.status(502).json({
+          error: "Unable to load quiz questions.",
+          code: "QUESTIONS_LOOKUP_FAILED"
+        });
+        return;
+      }
+      res.json({
+        quiz: {
+          ...stripQuizAnswersForStudent(quizRecord),
+          questions: (safeQuestions ?? []).map((q) => ({
+            id: String(q.id),
+            type: q.question_type,
+            category: String(q.category ?? "General"),
+            difficulty: String(q.difficulty ?? "medium"),
+            prompt: String(q.prompt ?? ""),
+            options: Array.isArray(q.options) ? q.options : [],
+            marks: Number(q.marks ?? 1),
+            negativeMarks: Number(q.negative_marks ?? 0)
+          }))
+        },
+        eligibility,
+        attemptCount
+      });
+    }
+  );
+  router.get(
+    "/quizzes/:quizId/submissions",
+    requireWorkspaceRole(ALL_WORKSPACE_ROLES),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsedId = uuidSchema2.safeParse(req.params.quizId);
+      if (!parsedId.success) {
+        res.status(400).json({ error: "Invalid quiz ID.", code: "INVALID_QUIZ_ID" });
+        return;
+      }
+      const trainer = isTrainerRole(workspaceUser.role);
+      if (!trainer) {
+        const { data: data2, error: error2 } = await client.rpc("get_my_quiz_submissions", {
+          target_quiz_id: parsedId.data
+        });
+        if (isMigrationMissingError(error2)) {
+          sendMigrationMissing(res);
+          return;
+        }
+        if (error2) {
+          res.status(error2.code === "42501" ? 403 : 502).json({
+            error: error2.code === "42501" ? "Access denied." : "Unable to load submissions.",
+            code: error2.code === "42501" ? "FORBIDDEN" : "SUBMISSIONS_LOOKUP_FAILED"
+          });
+          return;
+        }
+        res.json({
+          submissions: (data2 ?? []).map(
+            mapStudentRpcRowToProjection
+          )
+        });
+        return;
+      }
+      const { data, error } = await client.rpc("get_trainer_quiz_submissions", {
+        target_quiz_id: parsedId.data
+      });
+      if (isMigrationMissingError(error)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (error) {
+        res.status(error.code === "42501" ? 403 : 502).json({
+          error: error.code === "42501" ? "Trainer access required." : "Unable to load submissions.",
+          code: error.code === "42501" ? "FORBIDDEN" : "SUBMISSIONS_LOOKUP_FAILED"
+        });
+        return;
+      }
+      const submissions = (data ?? []).map(rowToSubmission);
+      if (req.query.format === "csv") {
+        const { data: qRow } = await client.from("assessment_quizzes").select("title, pass_percent").eq("id", parsedId.data).maybeSingle();
+        const report = buildQuizResultsReport(
+          {
+            title: String(qRow?.title ?? "Quiz Results"),
+            settings: {
+              instructions: "",
+              timeLimitMinutes: null,
+              startsAt: null,
+              endsAt: null,
+              maxAttempts: 1,
+              allowLateSubmissions: false,
+              releaseResults: true,
+              passPercent: Number(qRow?.pass_percent ?? 60),
+              audienceLabel: "",
+              assignedUserIds: []
+            }
+          },
+          submissions,
+          req.query.locale === "bn" ? "bn" : "en"
+        );
+        const csv = reportToCsvString(report);
+        res.setHeader("Content-Type", "text/csv; charset=utf-8");
+        res.setHeader("Content-Disposition", 'attachment; filename="quiz-results.csv"');
+        res.send(`\uFEFF${csv}`);
+        return;
+      }
+      res.json({ submissions });
+    }
+  );
+  router.post(
+    "/quizzes/:quizId/submissions",
+    requireWorkspaceRole(ALL_WORKSPACE_ROLES),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsedId = uuidSchema2.safeParse(req.params.quizId);
+      if (!parsedId.success) {
+        res.status(400).json({ error: "Invalid quiz ID.", code: "INVALID_QUIZ_ID" });
+        return;
+      }
+      const bodyParsed = submissionBodySchema.safeParse(req.body);
+      if (!bodyParsed.success) {
+        res.status(400).json({ error: "Invalid answers payload.", code: "VALIDATION_ERROR" });
+        return;
+      }
+      const { data, error: rpcErr } = await client.rpc("submit_student_quiz_attempt", {
+        target_quiz_id: parsedId.data,
+        submitted_answers: bodyParsed.data.answers
+      });
+      if (isMigrationMissingError(rpcErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (rpcErr) {
+        const status = rpcErr.code === "42501" ? 403 : rpcErr.code === "P0002" ? 404 : rpcErr.code === "22023" ? 400 : 502;
+        const code = rpcErr.code === "42501" ? "SUBMISSION_BLOCKED" : rpcErr.code === "P0002" ? "QUIZ_NOT_FOUND" : rpcErr.code === "22023" ? "VALIDATION_ERROR" : "SUBMISSION_FAILED";
+        res.status(status).json({
+          error: rpcErr.message || "Unable to submit quiz.",
+          code
+        });
+        return;
+      }
+      const row = Array.isArray(data) ? data[0] : data;
+      if (!row || !row.submission_id) {
+        res.status(502).json({
+          error: "Unable to record quiz submission.",
+          code: "SUBMISSION_FAILED"
+        });
+        return;
+      }
+      const result = mapStudentRpcRowToProjection(row);
+      try {
+        await client.from("audit_events").insert({
+          workspace_id: workspaceUser.workspaceId,
+          actor_id: workspaceUser.userId,
+          action: "assessment.submission_created",
+          target_type: "assessment_submission",
+          target_id: result.submissionId,
+          metadata: {
+            quizId: parsedId.data,
+            attemptNumber: result.attemptNumber,
+            isLate: result.isLate
+          }
+        });
+      } catch {
+      }
+      res.status(201).json({ result });
+    }
+  );
+  router.patch(
+    "/submissions/:submissionId/grade",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsedId = uuidSchema2.safeParse(req.params.submissionId);
+      if (!parsedId.success) {
+        res.status(400).json({ error: "Invalid submission ID.", code: "INVALID_SUBMISSION_ID" });
+        return;
+      }
+      const bodyParsed = manualGradeBodySchema.safeParse(req.body);
+      if (!bodyParsed.success) {
+        res.status(400).json({ error: "Invalid grading payload.", code: "VALIDATION_ERROR" });
+        return;
+      }
+      const { data: subRows, error: subErr } = await client.rpc(
+        "get_trainer_quiz_submission_by_id",
+        { target_submission_id: parsedId.data }
+      );
+      if (isMigrationMissingError(subErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (subErr) {
+        res.status(subErr.code === "42501" ? 403 : 502).json({
+          error: subErr.code === "42501" ? "Trainer access required." : "Unable to load submission.",
+          code: subErr.code === "42501" ? "FORBIDDEN" : "SUBMISSION_LOOKUP_FAILED"
+        });
+        return;
+      }
+      const subRow = Array.isArray(subRows) ? subRows[0] : subRows;
+      if (!subRow) {
+        res.status(404).json({ error: "Submission not found.", code: "SUBMISSION_NOT_FOUND" });
+        return;
+      }
+      const currentSub = rowToSubmission(subRow);
+      const [{ data: quizRow }, { data: qRows }] = await Promise.all([
+        client.from("assessment_quizzes").select("*").eq("id", currentSub.quizId).maybeSingle(),
+        client.from("assessment_questions").select("*").eq("quiz_id", currentSub.quizId).order("sort_order", { ascending: true })
+      ]);
+      if (!quizRow) {
+        res.status(404).json({ error: "Parent quiz not found.", code: "QUIZ_NOT_FOUND" });
+        return;
+      }
+      const quizRecord = rowToQuizRecord(
+        quizRow,
+        (qRows ?? []).map(rowToQuestion),
+        []
+      );
+      const baseSub = currentSub.questionGrades.length > 0 ? currentSub : { ...currentSub, ...gradeQuizSubmission(quizRecord, currentSub.answers) };
+      const updatedSub = applyManualGrades({
+        quiz: quizRecord,
+        submission: baseSub,
+        scores: bodyParsed.data.scores,
+        overallFeedback: bodyParsed.data.overallFeedback
+      });
+      const { data: savedRows, error: saveErr } = await client.rpc(
+        "save_trainer_submission_grade",
+        {
+          target_submission_id: parsedId.data,
+          next_question_grades: updatedSub.questionGrades,
+          next_objective_score: updatedSub.objectiveScore,
+          next_manual_score: updatedSub.manualScore,
+          next_total_score: updatedSub.totalScore,
+          next_max_score: updatedSub.maxScore,
+          next_percentage: updatedSub.percentage,
+          next_passed: updatedSub.passed,
+          next_grading_status: updatedSub.gradingStatus,
+          next_overall_feedback: updatedSub.overallFeedback
+        }
+      );
+      if (isMigrationMissingError(saveErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (saveErr) {
+        const status = saveErr.code === "42501" ? 403 : saveErr.code === "P0002" ? 404 : saveErr.code === "22023" ? 400 : 502;
+        res.status(status).json({
+          error: saveErr.message || "Unable to save grades.",
+          code: "GRADE_SAVE_FAILED"
+        });
+        return;
+      }
+      const saved = Array.isArray(savedRows) ? savedRows[0] : savedRows;
+      if (!saved) {
+        res.status(502).json({ error: "Unable to save grades.", code: "GRADE_SAVE_FAILED" });
+        return;
+      }
+      try {
+        await client.from("audit_events").insert({
+          workspace_id: workspaceUser.workspaceId,
+          actor_id: workspaceUser.userId,
+          action: "assessment.submission_graded",
+          target_type: "assessment_submission",
+          target_id: parsedId.data,
+          metadata: {
+            quizId: currentSub.quizId,
+            totalScore: updatedSub.totalScore,
+            percentage: updatedSub.percentage,
+            gradingStatus: updatedSub.gradingStatus
+          }
+        });
+      } catch {
+      }
+      res.json({ submission: rowToSubmission(saved) });
+    }
+  );
+  router.patch(
+    "/quizzes/:quizId",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsedId = uuidSchema2.safeParse(req.params.quizId);
+      if (!parsedId.success) {
+        res.status(400).json({ error: "Invalid quiz ID.", code: "INVALID_QUIZ_ID" });
+        return;
+      }
+      const parsed = quizPayloadSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({
+          error: "Invalid quiz payload.",
+          code: "VALIDATION_ERROR",
+          details: parsed.error.flatten().fieldErrors
+        });
+        return;
+      }
+      const data = parsed.data;
+      if (data.status === "published") {
+        const errs = validateQuizForPublish({
+          title: data.title,
+          settings: data.settings,
+          questions: data.questions.map((q, idx) => ({
+            ...q,
+            id: q.id ?? `q-${idx}`
+          }))
+        });
+        if (errs.length > 0) {
+          res.status(400).json({ error: errs[0], errors: errs, code: "PUBLISH_VALIDATION_FAILED" });
+          return;
+        }
+      }
+      const { data: updated, error: updateErr } = await client.from("assessment_quizzes").update({
+        title: data.title.trim(),
+        description: data.description.trim(),
+        instructions: data.settings.instructions.trim(),
+        status: data.status,
+        time_limit_minutes: data.settings.timeLimitMinutes,
+        starts_at: data.settings.startsAt,
+        ends_at: data.settings.endsAt,
+        max_attempts: data.settings.maxAttempts,
+        allow_late_submissions: data.settings.allowLateSubmissions,
+        release_results: data.settings.releaseResults,
+        pass_percent: data.settings.passPercent,
+        audience_label: data.settings.audienceLabel.trim() || "All assigned learners"
+      }).eq("id", parsedId.data).eq("workspace_id", workspaceUser.workspaceId).select("*").maybeSingle();
+      if (isMigrationMissingError(updateErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (updateErr) {
+        res.status(502).json({ error: updateErr.message || "Unable to update quiz.", code: "QUIZ_UPDATE_FAILED" });
+        return;
+      }
+      if (!updated) {
+        res.status(404).json({ error: "Quiz not found or not permitted.", code: "QUIZ_NOT_FOUND" });
+        return;
+      }
+      const { error: delQErr } = await client.from("assessment_questions").delete().eq("quiz_id", parsedId.data).eq("workspace_id", workspaceUser.workspaceId);
+      if (delQErr) {
+        res.status(502).json({ error: "Unable to update quiz questions.", code: "QUESTIONS_UPDATE_FAILED" });
+        return;
+      }
+      let savedQuestions = [];
+      if (data.questions.length > 0) {
+        const qInserts = data.questions.map((q, idx) => ({
+          quiz_id: parsedId.data,
+          workspace_id: workspaceUser.workspaceId,
+          sort_order: idx,
+          question_type: q.type,
+          category: q.category,
+          difficulty: q.difficulty,
+          prompt: q.prompt,
+          options: q.options,
+          correct_answers: q.correctAnswers,
+          explanation: q.explanation,
+          rubric: q.rubric,
+          marks: q.marks,
+          negative_marks: Math.min(q.negativeMarks, q.marks)
+        }));
+        const { data: insertedQs, error: insQErr } = await client.from("assessment_questions").insert(qInserts).select("*");
+        if (insQErr) {
+          res.status(502).json({ error: insQErr.message || "Unable to save updated questions.", code: "QUESTIONS_SAVE_FAILED" });
+          return;
+        }
+        savedQuestions = (insertedQs ?? []).map(rowToQuestion);
+      }
+      const { error: delAssignErr } = await client.from("assessment_assignments").delete().eq("quiz_id", parsedId.data).eq("workspace_id", workspaceUser.workspaceId);
+      if (isMigrationMissingError(delAssignErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (delAssignErr) {
+        res.status(delAssignErr.code === "42501" ? 403 : 502).json({
+          error: delAssignErr.message || "Unable to update quiz assignments.",
+          code: "ASSIGNMENTS_UPDATE_FAILED"
+        });
+        return;
+      }
+      const uniqueAssignedIds = Array.from(new Set(data.settings.assignedUserIds));
+      const assignmentRows = uniqueAssignedIds.length > 0 ? uniqueAssignedIds.map((uid) => ({
+        quiz_id: parsedId.data,
+        workspace_id: workspaceUser.workspaceId,
+        student_user_id: uid,
+        assigned_by: workspaceUser.userId
+      })) : [
+        {
+          quiz_id: parsedId.data,
+          workspace_id: workspaceUser.workspaceId,
+          student_user_id: null,
+          assigned_by: workspaceUser.userId
+        }
+      ];
+      const { error: insAssignErr } = await client.from("assessment_assignments").insert(assignmentRows);
+      if (isMigrationMissingError(insAssignErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (insAssignErr) {
+        const status = insAssignErr.code === "42501" ? 403 : insAssignErr.code === "23505" ? 409 : 502;
+        res.status(status).json({
+          error: insAssignErr.message || "Unable to save updated quiz assignments.",
+          code: "ASSIGNMENTS_SAVE_FAILED"
+        });
+        return;
+      }
+      await client.from("audit_events").insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: "assessment.quiz_updated",
+        target_type: "assessment_quiz",
+        target_id: parsedId.data,
+        metadata: { status: data.status, questionCount: savedQuestions.length }
+      });
+      res.json({
+        quiz: rowToQuizRecord(
+          updated,
+          savedQuestions,
+          data.settings.assignedUserIds
+        )
+      });
+    }
+  );
+  router.post(
+    "/quizzes/:quizId/duplicate",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsedId = uuidSchema2.safeParse(req.params.quizId);
+      if (!parsedId.success) {
+        res.status(400).json({ error: "Invalid quiz ID.", code: "INVALID_QUIZ_ID" });
+        return;
+      }
+      const { data: sourceQuiz, error: sourceErr } = await client.from("assessment_quizzes").select("*").eq("id", parsedId.data).eq("workspace_id", workspaceUser.workspaceId).maybeSingle();
+      if (isMigrationMissingError(sourceErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (!sourceQuiz) {
+        res.status(404).json({ error: "Quiz not found.", code: "QUIZ_NOT_FOUND" });
+        return;
+      }
+      const src = sourceQuiz;
+      const copyTitle = `${String(src.title)} (Copy)`.slice(0, 160);
+      const { data: created, error: createErr } = await client.from("assessment_quizzes").insert({
+        workspace_id: workspaceUser.workspaceId,
+        title: copyTitle,
+        description: String(src.description ?? ""),
+        instructions: String(src.instructions ?? ""),
+        status: "draft",
+        time_limit_minutes: typeof src.time_limit_minutes === "number" ? src.time_limit_minutes : null,
+        starts_at: null,
+        ends_at: null,
+        max_attempts: Number(src.max_attempts ?? 1),
+        allow_late_submissions: Boolean(src.allow_late_submissions),
+        release_results: false,
+        pass_percent: Number(src.pass_percent ?? 60),
+        audience_label: String(src.audience_label ?? "All assigned learners"),
+        created_by: workspaceUser.userId
+      }).select("*").single();
+      if (createErr || !created) {
+        res.status(502).json({ error: createErr?.message || "Unable to duplicate quiz.", code: "QUIZ_DUPLICATE_FAILED" });
+        return;
+      }
+      const newQuizId = String(created.id);
+      const { data: sourceQs } = await client.from("assessment_questions").select("*").eq("quiz_id", parsedId.data).eq("workspace_id", workspaceUser.workspaceId).order("sort_order", { ascending: true });
+      let copiedQuestions = [];
+      if (sourceQs && sourceQs.length > 0) {
+        const qInserts = sourceQs.map((q, idx) => ({
+          quiz_id: newQuizId,
+          workspace_id: workspaceUser.workspaceId,
+          sort_order: idx,
+          question_type: q.question_type,
+          category: q.category,
+          difficulty: q.difficulty,
+          prompt: q.prompt,
+          options: q.options,
+          correct_answers: q.correct_answers,
+          explanation: q.explanation,
+          rubric: q.rubric,
+          marks: q.marks,
+          negative_marks: q.negative_marks
+        }));
+        const { data: insertedQs } = await client.from("assessment_questions").insert(qInserts).select("*");
+        copiedQuestions = (insertedQs ?? []).map(rowToQuestion);
+      }
+      const { error: assignErr } = await client.from("assessment_assignments").insert({
+        quiz_id: newQuizId,
+        workspace_id: workspaceUser.workspaceId,
+        student_user_id: null,
+        assigned_by: workspaceUser.userId
+      });
+      if (isMigrationMissingError(assignErr)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (assignErr) {
+        const status = assignErr.code === "42501" ? 403 : assignErr.code === "23505" ? 409 : 502;
+        res.status(status).json({
+          error: assignErr.message || "Unable to assign duplicated quiz.",
+          code: "ASSIGNMENTS_SAVE_FAILED"
+        });
+        return;
+      }
+      await client.from("audit_events").insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: "assessment.quiz_duplicated",
+        target_type: "assessment_quiz",
+        target_id: newQuizId,
+        metadata: { sourceQuizId: parsedId.data, questionCount: copiedQuestions.length }
+      });
+      res.status(201).json({
+        quiz: rowToQuizRecord(created, copiedQuestions, [])
+      });
+    }
+  );
+  router.delete(
+    "/quizzes/:quizId",
+    requireWorkspaceRole(["super_admin", "admin_trainer"]),
+    async (req, res) => {
+      const workspaceUser = req.workspaceUser;
+      const client = req.supabaseUserClient;
+      if (!workspaceUser || !client) {
+        res.status(401).json({ error: "Authentication required.", code: "AUTH_REQUIRED" });
+        return;
+      }
+      const parsedId = uuidSchema2.safeParse(req.params.quizId);
+      if (!parsedId.success) {
+        res.status(400).json({ error: "Invalid quiz ID.", code: "INVALID_QUIZ_ID" });
+        return;
+      }
+      const { data, error } = await client.from("assessment_quizzes").delete().eq("id", parsedId.data).eq("workspace_id", workspaceUser.workspaceId).select("id");
+      if (isMigrationMissingError(error)) {
+        sendMigrationMissing(res);
+        return;
+      }
+      if (!data || data.length === 0) {
+        res.status(404).json({ error: "Quiz not found or not permitted.", code: "QUIZ_NOT_FOUND" });
+        return;
+      }
+      await client.from("audit_events").insert({
+        workspace_id: workspaceUser.workspaceId,
+        actor_id: workspaceUser.userId,
+        action: "assessment.quiz_deleted",
+        target_type: "assessment_quiz",
+        target_id: parsedId.data
+      });
+      res.json({ deleted: true, id: parsedId.data });
+    }
+  );
   return router;
 }
 
@@ -1835,11 +3508,11 @@ var PHASE1_TABLES = [
   "audit_events"
 ];
 var PHASE2_TABLES = ["workspace_artifacts"];
-var toolQuerySchema = z3.object({
-  q: z3.string().max(120).optional().default(""),
-  category: z3.enum(["all", "web_dev", "marketing", "training"]).optional().default("all"),
-  phase: z3.enum(["all", "1", "2", "3"]).optional().default("all"),
-  role: z3.enum(["super_admin", "admin_trainer", "team_member", "student_viewer"]).optional().default("super_admin")
+var toolQuerySchema = z4.object({
+  q: z4.string().max(120).optional().default(""),
+  category: z4.enum(["all", "web_dev", "marketing", "training"]).optional().default("all"),
+  phase: z4.enum(["all", "1", "2", "3"]).optional().default("all"),
+  role: z4.enum(["super_admin", "admin_trainer", "team_member", "student_viewer"]).optional().default("super_admin")
 });
 function getSupabaseServerEnv() {
   const rawUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "";
@@ -2102,8 +3775,9 @@ function createApp() {
       role,
       []
     );
+    const itemsWithAccess = annotateToolsWithAccess(filtered, role);
     res.json({
-      items: filtered,
+      items: itemsWithAccess,
       summary: summarizeToolRegistry(TOOL_REGISTRY, role)
     });
   });
@@ -2131,8 +3805,12 @@ function createApp() {
   app2.get("/api/migrations/trainer-directory-proposal", (_req, res) => {
     serveProposalFile("005_trainer_signoff_and_member_display_proposal.sql", res);
   });
+  app2.get("/api/migrations/assessments-proposal", (_req, res) => {
+    serveProposalFile("006_quiz_assessments_and_invitations_proposal.sql", res);
+  });
   app2.use("/api/auth", createAuthRoleRouter());
   app2.use("/api/workspace", createWorkspaceRouter());
+  app2.use("/api/assessments", createAssessmentRouter());
   app2.use("/api/ai", createAiRouter());
   app2.all("/api/*", (_req, res) => {
     res.status(404).json({ error: "API route not found" });

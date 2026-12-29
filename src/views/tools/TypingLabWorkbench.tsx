@@ -5,6 +5,7 @@ import { TYPING_PASSAGES } from '../../data/toolkitReferenceData';
 import { calculateTypingMetrics } from '../../utils/toolkitHelpers';
 import { readJsonStorage, removeStorageKey, writeJsonStorage } from '../../utils/storage';
 import { Button } from '../../components/ui/Button';
+import { ConfirmInline } from '../../components/ui/ConfirmInline';
 
 interface TypingHistoryEntry {
   id: string;
@@ -30,6 +31,7 @@ export function TypingLabWorkbench() {
   const [history, setHistory] = useState<TypingHistoryEntry[]>(() =>
     readJsonStorage<TypingHistoryEntry[]>(HISTORY_KEY, 1, [])
   );
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
   const recordedRef = useRef(false);
 
   const passage = useMemo(
@@ -99,14 +101,9 @@ export function TypingLabWorkbench() {
   };
 
   const handleClearHistory = () => {
-    const ok = window.confirm(
-      locale === 'bn'
-        ? 'টাইপিং অনুশীলনের সব ইতিহাস মুছে ফেলতে চান?'
-        : 'Clear all saved typing session history?'
-    );
-    if (!ok) return;
     removeStorageKey(HISTORY_KEY);
     setHistory([]);
+    setConfirmClearHistory(false);
   };
 
   const avgWpm =
@@ -263,10 +260,24 @@ export function TypingLabWorkbench() {
                   : `Avg WPM: ${avgWpm} · Best WPM: ${bestWpm} · Sessions: ${history.length}`}
               </p>
             </div>
-            <Button variant="ghost" size="sm" onClick={handleClearHistory}>
-              <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{locale === 'bn' ? 'ইতিহাস মুছুন' : 'Clear history'}</span>
-            </Button>
+            {confirmClearHistory ? (
+              <ConfirmInline
+                message={
+                  locale === 'bn'
+                    ? 'সব ইতিহাস মুছে ফেলবেন?'
+                    : 'Clear all session history?'
+                }
+                confirmLabel={locale === 'bn' ? 'নিশ্চিত মুছুন' : 'Confirm'}
+                cancelLabel={locale === 'bn' ? 'বাতিল' : 'Cancel'}
+                onConfirm={handleClearHistory}
+                onCancel={() => setConfirmClearHistory(false)}
+              />
+            ) : (
+              <Button variant="ghost" size="sm" onClick={() => setConfirmClearHistory(true)}>
+                <Trash2 className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{locale === 'bn' ? 'ইতিহাস মুছুন' : 'Clear history'}</span>
+              </Button>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs text-left border-collapse">

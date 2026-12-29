@@ -9,6 +9,7 @@ import { rowsToCsvString, type StructuredReport } from '../../utils/exportEngine
 import { readJsonStorage, removeStorageKey, writeJsonStorage } from '../../utils/storage';
 import { ExportToolbar } from '../../components/export/ExportToolbar';
 import { Button } from '../../components/ui/Button';
+import { ConfirmInline } from '../../components/ui/ConfirmInline';
 
 interface EmailStep {
   id: string;
@@ -46,6 +47,7 @@ export function EmailSequenceWorkbench({ onOpenAuthModal }: EmailSequenceWorkben
   const [aiBusy, setAiBusy] = useState(false);
   const [aiFeedback, setAiFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [copiedId, setCopiedId] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
 
   useEffect(() => {
     writeJsonStorage(STORAGE_KEY, 1, steps);
@@ -58,15 +60,10 @@ export function EmailSequenceWorkbench({ onOpenAuthModal }: EmailSequenceWorkben
   };
 
   const handleClear = () => {
-    const ok = window.confirm(
-      locale === 'bn'
-        ? 'ইমেইল সিকোয়েন্স রিসেট করতে চান?'
-        : 'Reset this email sequence to the default starter step?'
-    );
-    if (!ok) return;
     removeStorageKey(STORAGE_KEY);
     setSteps(DEFAULT_STEPS);
     setAiFeedback(null);
+    setConfirmReset(false);
   };
 
   const handleAiDraft = async () => {
@@ -286,10 +283,22 @@ export function EmailSequenceWorkbench({ onOpenAuthModal }: EmailSequenceWorkben
             <Plus className="w-3.5 h-3.5" aria-hidden="true" />
             <span>{locale === 'bn' ? 'নতুন ধাপ' : 'Add step'}</span>
           </Button>
-          <Button variant="ghost" size="sm" onClick={handleClear}>
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{locale === 'bn' ? 'রিসেট' : 'Reset'}</span>
-          </Button>
+          {confirmReset ? (
+            <ConfirmInline
+              message={
+                locale === 'bn' ? 'সিকোয়েন্স রিসেট করবেন?' : 'Reset email sequence?'
+              }
+              confirmLabel={locale === 'bn' ? 'হ্যাঁ, রিসেট' : 'Confirm reset'}
+              cancelLabel={locale === 'bn' ? 'বাতিল' : 'Cancel'}
+              onConfirm={handleClear}
+              onCancel={() => setConfirmReset(false)}
+            />
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => setConfirmReset(true)}>
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{locale === 'bn' ? 'রিসেট' : 'Reset'}</span>
+            </Button>
+          )}
         </div>
       </div>
 

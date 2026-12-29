@@ -16,6 +16,7 @@ import { useI18n } from '../../i18n/I18nContext';
 import {
   getActiveSessionAccessToken,
   saveWorkspaceArtifact,
+  type WorkspaceArtifactRow,
 } from '../../lib/supabase/artifacts';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { readJsonStorage, removeStorageKey, writeJsonStorage } from '../../utils/storage';
@@ -23,6 +24,7 @@ import { ExportToolbar } from '../../components/export/ExportToolbar';
 import type { StructuredReport } from '../../utils/exportEngine';
 import type { Json } from '../../lib/supabase/types';
 import { Button } from '../../components/ui/Button';
+import { ConfirmInline } from '../../components/ui/ConfirmInline';
 
 type SearchIntent = 'informational' | 'commercial' | 'transactional' | 'navigational';
 
@@ -116,9 +118,15 @@ const DEFAULT_STATE: SeoBriefState = {
 
 interface SeoBriefViewProps {
   onOpenAuthModal?: () => void;
+  loadedArtifact?: WorkspaceArtifactRow | null;
+  onClearLoadedArtifact?: () => void;
 }
 
-export function SeoBriefView({ onOpenAuthModal }: SeoBriefViewProps) {
+export function SeoBriefView({
+  onOpenAuthModal,
+  loadedArtifact,
+  onClearLoadedArtifact,
+}: SeoBriefViewProps) {
   const { locale } = useI18n();
   const { activeRole, user, hasWorkspaceMembership, roleSource } = useAuth();
   const canAccess = ROLE_DEFINITIONS[activeRole].permissions.includes('tools:marketing');
@@ -129,6 +137,28 @@ export function SeoBriefView({ onOpenAuthModal }: SeoBriefViewProps) {
   const [aiBusy, setAiBusy] = useState<'keywords' | 'brief' | null>(null);
   const [aiStatus, setAiStatus] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
   const [copiedKey, setCopiedKey] = useState<string | null>(null);
+  const [confirmReset, setConfirmReset] = useState(false);
+
+  useEffect(() => {
+    if (!loadedArtifact || loadedArtifact.artifact_type !== 'client_report') return;
+    const payload = loadedArtifact.payload as Record<string, unknown> | null;
+    if (!payload || typeof payload !== 'object') return;
+    const isBrief =
+      payload.kind === 'seo_brief' || loadedArtifact.tool_slug === 'seo-brief-keyword-planner';
+    if (!isBrief || !payload.briefData || typeof payload.briefData !== 'object') return;
+    const data = payload.briefData as Partial<SeoBriefState>;
+    setState({
+      ...DEFAULT_STATE,
+      ...data,
+      keywords: Array.isArray(data.keywords) && data.keywords.length > 0 ? data.keywords : DEFAULT_STATE.keywords,
+      outline: Array.isArray(data.outline) && data.outline.length > 0 ? data.outline : DEFAULT_STATE.outline,
+      checkedPlacements:
+        data.checkedPlacements && typeof data.checkedPlacements === 'object'
+          ? data.checkedPlacements
+          : {},
+    });
+    onClearLoadedArtifact?.();
+  }, [loadedArtifact, onClearLoadedArtifact]);
 
   useEffect(() => {
     writeJsonStorage(STORAGE_KEY, 1, state);
@@ -210,15 +240,10 @@ export function SeoBriefView({ onOpenAuthModal }: SeoBriefViewProps) {
   };
 
   const handleReset = () => {
-    const ok = window.confirm(
-      locale === 'bn'
-        ? 'আপনার বর্তমান এসইও ব্রিফ ও কিওয়ার্ড ড্রাফট মুছে ফেলতে চান?'
-        : 'Clear the current SEO brief and keyword draft?'
-    );
-    if (!ok) return;
     removeStorageKey(STORAGE_KEY);
     setState(DEFAULT_STATE);
     setAiStatus(null);
+    setConfirmReset(false);
   };
 
   const handleCopyText = async (key: string, value: string) => {
@@ -477,10 +502,22 @@ export function SeoBriefView({ onOpenAuthModal }: SeoBriefViewProps) {
         </div>
 
         <div className="flex flex-wrap items-center gap-2">
-          <Button variant="ghost" size="sm" onClick={handleReset}>
-            <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-            <span>{locale === 'bn' ? 'রিসেট' : 'Reset'}</span>
-          </Button>
+          {confirmReset ? (
+            <ConfirmInline
+              message={
+                locale === 'bn' ? 'বর্তমান ব্রিফ মুছে ফেলবেন?' : 'Clear current SEO brief?'
+              }
+              confirmLabel={locale === 'bn' ? 'হ্যাঁ, রিসেট' : 'Confirm reset'}
+              cancelLabel={locale === 'bn' ? 'বাতিল' : 'Cancel'}
+              onConfirm={handleReset}
+              onCancel={() => setConfirmReset(false)}
+            />
+          ) : (
+            <Button variant="ghost" size="sm" onClick={() => setConfirmReset(true)}>
+              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+              <span>{locale === 'bn' ? 'রিসেট' : 'Reset'}</span>
+            </Button>
+          )}
           <ExportToolbar
             filenameBase={state.topic || 'seo-content-brief'}
             buildReport={buildReport}

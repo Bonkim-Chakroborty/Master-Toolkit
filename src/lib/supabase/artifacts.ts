@@ -1,18 +1,16 @@
 import { getSupabaseBrowserClient } from './client';
+import {
+  classifyArtifactError,
+  type ArtifactOperationErrorCode,
+} from '../../utils/artifactFilters';
 import type { Database, Json } from './types';
+
+export { classifyArtifactError, type ArtifactOperationErrorCode };
 
 export type WorkspaceArtifactType =
   Database['public']['Tables']['workspace_artifacts']['Row']['artifact_type'];
 export type WorkspaceArtifactRow =
   Database['public']['Tables']['workspace_artifacts']['Row'];
-
-export type ArtifactOperationErrorCode =
-  | 'unconfigured'
-  | 'unauthenticated'
-  | 'no_workspace'
-  | 'migration_missing'
-  | 'forbidden'
-  | 'unknown';
 
 export interface ArtifactResult<T> {
   ok: boolean;
@@ -21,19 +19,8 @@ export interface ArtifactResult<T> {
   errorMessage?: string;
 }
 
-function classifyError(error: { code?: string; message?: string }): {
-  errorCode: ArtifactOperationErrorCode;
-  errorMessage: string;
-} {
-  const code = error.code ?? '';
-  const msg = error.message ?? 'Database request failed.';
-  if (code === 'PGRST205' || code === '42P01' || /schema cache|does not exist/i.test(msg)) {
-    return { errorCode: 'migration_missing', errorMessage: msg };
-  }
-  if (code === '42501' || /permission denied|row-level security/i.test(msg)) {
-    return { errorCode: 'forbidden', errorMessage: msg };
-  }
-  return { errorCode: 'unknown', errorMessage: msg };
+function classifyError(error: { code?: string; message?: string; status?: number }) {
+  return classifyArtifactError(error);
 }
 
 const ROLE_PRIORITY: Record<string, number> = {
@@ -269,4 +256,18 @@ export async function deleteWorkspaceArtifact(id: string): Promise<ArtifactResul
     }
   }
   return { ok: true, data: null };
+}
+
+export async function duplicateWorkspaceArtifact(
+  source: WorkspaceArtifactRow,
+  copySuffix = '(Copy)'
+): Promise<ArtifactResult<WorkspaceArtifactRow>> {
+  const nextTitle = `${source.title} ${copySuffix}`.trim().slice(0, 160);
+  return saveWorkspaceArtifact({
+    toolSlug: source.tool_slug,
+    artifactType: source.artifact_type,
+    title: nextTitle,
+    locale: source.locale,
+    payload: source.payload,
+  });
 }

@@ -311,6 +311,7 @@ export const bn: Dictionary = {
       exportJson: 'JSON',
       exportTxt: 'TXT',
       exportDocx: 'DOCX রিপোর্ট',
+      exportPdf: 'PDF',
       exportLabel: 'এক্সপোর্ট',
       exportSuccess: 'ফাইল এক্সপোর্ট হয়েছে',
       exportError: 'এক্সপোর্ট ব্যর্থ হয়েছে',
@@ -495,6 +496,8 @@ export const bn: Dictionary = {
       activeRoleLabel: 'সক্রিয় ভূমিকা:',
       dismissError: 'ত্রুটি বন্ধ করুন',
       docxLabel: 'DOCX',
+      pdfLabel: 'PDF',
+      downloadPdf: 'PDF ডাউনলোড',
       typeLabels: {
         ai_copy: 'এআই কপি',
         seo_audit: 'এসইও অডিট',

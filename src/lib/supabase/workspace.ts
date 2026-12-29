@@ -3,17 +3,56 @@ import { canChangeMemberRole, resolveAuthoritativeRole } from '../../utils/roleP
 import type { Database } from './types';
 import type { UserRole } from '../../types/auth';
 
+import { getActiveSessionAccessToken } from './artifacts';
+
 export type WorkspaceRow = Database['public']['Tables']['workspaces']['Row'];
 export type WorkspaceMemberRow = Database['public']['Tables']['workspace_members']['Row'];
+export type WorkspaceMemberDirectoryRow = WorkspaceMemberRow & {
+  full_name: string | null;
+};
 export type AuditEventRow = Database['public']['Tables']['audit_events']['Row'];
+
+export interface WorkspaceInvitationRecord {
+  id: string;
+  workspace_id: string;
+  email: string;
+  intended_role: Exclude<UserRole, 'super_admin'>;
+  status: 'pending' | 'accepted' | 'revoked' | 'expired';
+  note: string;
+  invited_by: string;
+  accepted_by: string | null;
+  expires_at: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TrainerSignoffRecord {
+  id: string;
+  workspace_id: string;
+  learner_id: string;
+  module_id: string;
+  status: 'pending' | 'verified' | 'needs_review';
+  trainer_note: string;
+  reviewed_by: string | null;
+  reviewed_at: string;
+}
+
+export interface ApiActionResult<T> {
+  ok: boolean;
+  data?: T;
+  error?: string;
+  code?: string;
+  proposalFile?: string;
+}
 
 export interface WorkspaceSnapshot {
   workspace: WorkspaceRow | null;
-  members: WorkspaceMemberRow[];
+  members: WorkspaceMemberDirectoryRow[];
   auditEvents: AuditEventRow[];
   currentUserId: string | null;
   currentRole: UserRole | null;
   auditRestricted: boolean;
+  displayNameAvailable: boolean;
 }
 
 /**
@@ -57,6 +96,7 @@ export async function loadActiveWorkspaceSnapshot(): Promise<{
         currentUserId: userId,
         currentRole: null,
         auditRestricted: true,
+        displayNameAvailable: false,
       },
     };
   }
@@ -65,14 +105,15 @@ export async function loadActiveWorkspaceSnapshot(): Promise<{
   const currentRole = resolved.role;
   const canViewAudit = currentRole === 'super_admin' || currentRole === 'admin_trainer';
 
-  const [{ data: workspace }, { data: members }, auditRes] = await Promise.all([
+  const [{ data: workspace }, directoryRes, auditRes] = await Promise.all([
     client.from('workspaces').select('*').eq('id', workspaceId).maybeSingle(),
-    client
-      .from('workspace_members')
-      .select('workspace_id, user_id, role, invited_by, joined_at')
-      .eq('workspace_id', workspaceId)
-      .order('joined_at', { ascending: true })
-      .limit(100),
+    (client.rpc as unknown as (
+      fn: string,
+      args: Record<string, unknown>
+    ) => Promise<{ data: WorkspaceMemberDirectoryRow[] | null; error: { message?: string } | null }>)(
+      'get_workspace_member_directory',
+      { target_workspace_id: workspaceId }
+    ),
     canViewAudit
       ? client
           .from('audit_events')
@@ -83,15 +124,36 @@ export async function loadActiveWorkspaceSnapshot(): Promise<{
       : Promise.resolve({ data: [] as AuditEventRow[], error: null }),
   ]);
 
+  let members: WorkspaceMemberDirectoryRow[] = [];
+  let displayNameAvailable = false;
+
+  if (!directoryRes.error && Array.isArray(directoryRes.data)) {
+    members = directoryRes.data.map((m) => ({
+      ...m,
+      full_name: m.full_name ?? null,
+    }));
+    displayNameAvailable = true;
+  } else {
+    const { data: fallbackMembers } = await client
+      .from('workspace_members')
+      .select('workspace_id, user_id, role, invited_by, joined_at')
+      .eq('workspace_id', workspaceId)
+      .order('joined_at', { ascending: true })
+      .limit(100);
+    members = (fallbackMembers ?? []).map((m) => ({ ...m, full_name: null }));
+    displayNameAvailable = false;
+  }
+
   return {
     ok: true,
     data: {
       workspace: workspace ?? null,
-      members: members ?? [],
+      members,
       auditEvents: auditRes.error ? [] : (auditRes.data ?? []),
       currentUserId: userId,
       currentRole,
       auditRestricted: !canViewAudit,
+      displayNameAvailable,
     },
   };
 }
@@ -193,4 +255,82 @@ export async function updateWorkspaceMemberRole(input: {
   }
 
   return { ok: true, data };
+}
+
+async function callWorkspaceApi<T>(
+  path: string,
+  init: RequestInit = {}
+): Promise<ApiActionResult<T>> {
+  const token = await getActiveSessionAccessToken();
+  if (!token) {
+    return { ok: false, error: 'Sign in required.', code: 'AUTH_REQUIRED' };
+  }
+  try {
+    const res = await fetch(path, {
+      ...init,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(init.headers ?? {}),
+      },
+    });
+    const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    if (!res.ok) {
+      return {
+        ok: false,
+        error: typeof body.error === 'string' ? body.error : `Request failed (${res.status}).`,
+        code: typeof body.code === 'string' ? body.code : undefined,
+        proposalFile: typeof body.proposalFile === 'string' ? body.proposalFile : undefined,
+      };
+    }
+    return { ok: true, data: body as unknown as T };
+  } catch {
+    return { ok: false, error: 'Network error while contacting server.', code: 'NETWORK_ERROR' };
+  }
+}
+
+export async function listWorkspaceInvitations(): Promise<
+  ApiActionResult<{ invitations: WorkspaceInvitationRecord[] }>
+> {
+  return callWorkspaceApi('/api/workspace/invitations', { method: 'GET' });
+}
+
+export async function createWorkspaceInvitation(input: {
+  email: string;
+  intendedRole: Exclude<UserRole, 'super_admin'>;
+  note?: string;
+  expiresInDays?: number;
+}): Promise<ApiActionResult<{ invitation: WorkspaceInvitationRecord }>> {
+  return callWorkspaceApi('/api/workspace/invitations', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
+}
+
+export async function updateWorkspaceInvitationStatus(
+  invitationId: string,
+  status: 'revoked' | 'expired'
+): Promise<ApiActionResult<{ invitation: WorkspaceInvitationRecord }>> {
+  return callWorkspaceApi(`/api/workspace/invitations/${encodeURIComponent(invitationId)}`, {
+    method: 'PATCH',
+    body: JSON.stringify({ status }),
+  });
+}
+
+export async function listTrainerSignoffs(): Promise<
+  ApiActionResult<{ signoffs: TrainerSignoffRecord[] }>
+> {
+  return callWorkspaceApi('/api/workspace/signoffs', { method: 'GET' });
+}
+
+export async function saveTrainerSignoff(input: {
+  learnerId: string;
+  moduleId: string;
+  status: 'pending' | 'verified' | 'needs_review';
+  trainerNote?: string;
+}): Promise<ApiActionResult<{ signoff: TrainerSignoffRecord }>> {
+  return callWorkspaceApi('/api/workspace/signoffs', {
+    method: 'POST',
+    body: JSON.stringify(input),
+  });
 }

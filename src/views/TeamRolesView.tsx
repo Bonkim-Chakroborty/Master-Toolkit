@@ -1,5 +1,17 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
-import { Check, Database, History, Minus, RefreshCw, Search, Shield, ShieldAlert, Users } from 'lucide-react';
+import {
+  Check,
+  ClipboardCheck,
+  Database,
+  History,
+  MailPlus,
+  Minus,
+  RefreshCw,
+  Search,
+  Shield,
+  ShieldAlert,
+  Users,
+} from 'lucide-react';
 import {
   getRoleList,
   hasPermission,
@@ -9,9 +21,16 @@ import {
 import { useAuth } from '../lib/auth/AuthContext';
 import { useI18n } from '../i18n/I18nContext';
 import {
+  createWorkspaceInvitation,
+  listTrainerSignoffs,
+  listWorkspaceInvitations,
   loadActiveWorkspaceSnapshot,
   renameWorkspace,
+  saveTrainerSignoff,
+  updateWorkspaceInvitationStatus,
   updateWorkspaceMemberRole,
+  type TrainerSignoffRecord,
+  type WorkspaceInvitationRecord,
   type WorkspaceSnapshot,
 } from '../lib/supabase/workspace';
 import type { UserRole } from '../types/auth';
@@ -25,7 +44,7 @@ interface TeamRolesViewProps {
 }
 
 export function TeamRolesView({ density, onGoToSettings }: TeamRolesViewProps) {
-  const { t, pick } = useI18n();
+  const { locale, t, pick } = useI18n();
   const {
     user,
     activeRole,
@@ -53,6 +72,63 @@ export function TeamRolesView({ density, onGoToSettings }: TeamRolesViewProps) {
   const [auditPage, setAuditPage] = useState(1);
   const AUDIT_PAGE_SIZE = 10;
 
+  // Invitations state (Proposal 006 aware)
+  const [invitations, setInvitations] = useState<WorkspaceInvitationRecord[]>([]);
+  const [inviteMigrationMissing, setInviteMigrationMissing] = useState<string | null>(null);
+  const [inviteError, setInviteError] = useState<string | null>(null);
+  const [inviteEmail, setInviteEmail] = useState('');
+  const [inviteRole, setInviteRole] = useState<Exclude<UserRole, 'super_admin'>>('team_member');
+  const [inviteNote, setInviteNote] = useState('');
+  const [inviteDays, setInviteDays] = useState(14);
+  const [inviteBusy, setInviteBusy] = useState(false);
+
+  // Trainer sign-off state (Proposal 005 aware)
+  const [signoffs, setSignoffs] = useState<TrainerSignoffRecord[]>([]);
+  const [signoffMigrationMissing, setSignoffMigrationMissing] = useState<string | null>(null);
+  const [signoffError, setSignoffError] = useState<string | null>(null);
+  const [signoffNotice, setSignoffNotice] = useState<string | null>(null);
+  const [signoffLearnerId, setSignoffLearnerId] = useState('');
+  const [signoffModuleId, setSignoffModuleId] = useState('module-01-fundamentals');
+  const [signoffStatus, setSignoffStatus] = useState<'pending' | 'verified' | 'needs_review'>('verified');
+  const [signoffNote, setSignoffNote] = useState('');
+  const [signoffBusy, setSignoffBusy] = useState(false);
+
+  const loadGovernanceExtras = useCallback(async (role: UserRole | null) => {
+    if (!role) return;
+    const isTrainer = role === 'super_admin' || role === 'admin_trainer';
+    const tasks: Promise<void>[] = [
+      listTrainerSignoffs().then((res) => {
+        if (res.ok && res.data) {
+          setSignoffs(res.data.signoffs);
+          setSignoffMigrationMissing(null);
+          setSignoffError(null);
+        } else if (res.code === 'MIGRATION_REQUIRED') {
+          setSignoffMigrationMissing(res.proposalFile ?? 'supabase/proposals/005_trainer_signoff_and_member_display_proposal.sql');
+          setSignoffs([]);
+        } else {
+          setSignoffError(res.error ?? null);
+        }
+      }),
+    ];
+    if (isTrainer) {
+      tasks.push(
+        listWorkspaceInvitations().then((res) => {
+          if (res.ok && res.data) {
+            setInvitations(res.data.invitations);
+            setInviteMigrationMissing(null);
+            setInviteError(null);
+          } else if (res.code === 'MIGRATION_REQUIRED') {
+            setInviteMigrationMissing(res.proposalFile ?? 'supabase/proposals/006_quiz_assessments_and_invitations_proposal.sql');
+            setInvitations([]);
+          } else {
+            setInviteError(res.error ?? null);
+          }
+        })
+      );
+    }
+    await Promise.all(tasks);
+  }, []);
+
   const fetchSnapshot = useCallback(async () => {
     if (!user) {
       setSnapshot(null);
@@ -66,10 +142,14 @@ export function TeamRolesView({ density, onGoToSettings }: TeamRolesViewProps) {
     if (res.ok && res.data) {
       setSnapshot(res.data);
       setWorkspaceNameInput(res.data.workspace?.name ?? '');
+      if (res.data.members.length > 0) {
+        setSignoffLearnerId((prev) => prev || res.data!.members[0].user_id);
+      }
+      void loadGovernanceExtras(res.data.currentRole);
     } else {
       setSnapshotError(res.error ?? 'Unable to load workspace directory.');
     }
-  }, [user]);
+  }, [loadGovernanceExtras, user]);
 
   useEffect(() => {
     void fetchSnapshot();
@@ -111,7 +191,7 @@ export function TeamRolesView({ density, onGoToSettings }: TeamRolesViewProps) {
           ? {
               ...prev,
               members: prev.members.map((m) =>
-                m.user_id === targetUserId ? res.data! : m
+                m.user_id === targetUserId ? { ...res.data!, full_name: m.full_name } : m
               ),
             }
           : prev
@@ -123,18 +203,97 @@ export function TeamRolesView({ density, onGoToSettings }: TeamRolesViewProps) {
     }
   };
 
+  const handleCreateInvitation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!inviteEmail.trim()) return;
+    setInviteBusy(true);
+    setInviteError(null);
+    const res = await createWorkspaceInvitation({
+      email: inviteEmail.trim(),
+      intendedRole: inviteRole,
+      note: inviteNote.trim(),
+      expiresInDays: inviteDays,
+    });
+    setInviteBusy(false);
+    if (res.ok && res.data) {
+      setInvitations((prev) => [res.data!.invitation, ...prev]);
+      setInviteEmail('');
+      setInviteNote('');
+    } else if (res.code === 'MIGRATION_REQUIRED') {
+      setInviteMigrationMissing(res.proposalFile ?? 'supabase/proposals/006_quiz_assessments_and_invitations_proposal.sql');
+    } else {
+      setInviteError(res.error ?? 'Failed to create invitation.');
+    }
+  };
+
+  const handleRevokeInvitation = async (invitationId: string) => {
+    setInviteBusy(true);
+    setInviteError(null);
+    const res = await updateWorkspaceInvitationStatus(invitationId, 'revoked');
+    setInviteBusy(false);
+    if (res.ok && res.data) {
+      setInvitations((prev) =>
+        prev.map((inv) => (inv.id === invitationId ? res.data!.invitation : inv))
+      );
+    } else {
+      setInviteError(res.error ?? 'Failed to revoke invitation.');
+    }
+  };
+
+  const handleSaveSignoff = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!signoffLearnerId || !signoffModuleId.trim()) return;
+    setSignoffBusy(true);
+    setSignoffError(null);
+    setSignoffNotice(null);
+    const res = await saveTrainerSignoff({
+      learnerId: signoffLearnerId,
+      moduleId: signoffModuleId.trim(),
+      status: signoffStatus,
+      trainerNote: signoffNote.trim(),
+    });
+    setSignoffBusy(false);
+    if (res.ok && res.data) {
+      setSignoffs((prev) => [
+        res.data!.signoff,
+        ...prev.filter((s) => s.id !== res.data!.signoff.id),
+      ]);
+      setSignoffNote('');
+      setSignoffNotice(
+        locale === 'bn' ? 'প্রশিক্ষক সাইন-অফ সংরক্ষিত হয়েছে।' : 'Trainer sign-off saved.'
+      );
+    } else if (res.code === 'MIGRATION_REQUIRED') {
+      setSignoffMigrationMissing(res.proposalFile ?? 'supabase/proposals/005_trainer_signoff_and_member_display_proposal.sql');
+    } else {
+      setSignoffError(res.error ?? 'Failed to save trainer sign-off.');
+    }
+  };
+
   const canRenameWorkspace = snapshot?.currentRole === 'super_admin' && Boolean(snapshot.workspace);
   const canManageRoles = snapshot?.currentRole === 'super_admin' && Boolean(snapshot.workspace);
+  const isTrainerOrAdmin =
+    snapshot?.currentRole === 'super_admin' || snapshot?.currentRole === 'admin_trainer';
   const superAdminCount =
     snapshot?.members.filter((m) => m.role === 'super_admin').length ?? 0;
+
+  const memberNameById = useMemo(() => {
+    const map = new Map<string, string>();
+    for (const m of snapshot?.members ?? []) {
+      map.set(m.user_id, m.full_name?.trim() || m.user_id.slice(0, 8));
+    }
+    return map;
+  }, [snapshot]);
 
   const filteredMembers = useMemo(() => {
     if (!snapshot) return [];
     const q = memberQuery.trim().toLowerCase();
     return snapshot.members.filter((m) => {
       if (memberRoleFilter !== 'all' && m.role !== memberRoleFilter) return false;
-      if (q && !m.user_id.toLowerCase().includes(q)) return false;
-      return true;
+      if (!q) return true;
+      return (
+        m.user_id.toLowerCase().includes(q) ||
+        (m.full_name ?? '').toLowerCase().includes(q)
+      );
     });
   }, [memberQuery, memberRoleFilter, snapshot]);
 
@@ -496,14 +655,24 @@ export function TeamRolesView({ density, onGoToSettings }: TeamRolesViewProps) {
                   </select>
                 </div>
                 <p className="text-[11px] text-[#64748B] leading-relaxed">
-                  {t.roles.memberNameNote}
+                  {snapshot.displayNameAvailable
+                    ? locale === 'bn'
+                      ? 'Proposal 005 সক্রিয়: প্রদর্শিত নাম নিরাপদ RPC থেকে লোড হচ্ছে (ইমেইল গোপন রাখা হয়)।'
+                      : 'Proposal 005 active: member display names loaded via safe workspace RPC (email addresses omitted).'
+                    : `${t.roles.memberNameNote} (${
+                        locale === 'bn'
+                          ? 'SQL Proposal 005 প্রয়োগ না করা পর্যন্ত শুধু UUID দেখাবে'
+                          : 'Apply SQL Proposal 005 to enable display names'
+                      })`}
                 </p>
               </div>
               <div className="overflow-x-auto">
                 <table className="w-full min-w-[520px] text-sm border-collapse">
                   <thead>
                     <tr className="border-b border-[#E2E8F0] bg-[#F8FAFC] text-xs text-[#475569]">
-                      <th className="text-left font-semibold px-5 py-2.5">{t.roles.userIdColumn}</th>
+                      <th className="text-left font-semibold px-5 py-2.5">
+                        {locale === 'bn' ? 'সদস্য / UUID' : 'Member / UUID'}
+                      </th>
                       <th className="text-left font-semibold px-4 py-2.5">{t.roles.roleColumn}</th>
                       <th className="text-left font-semibold px-4 py-2.5">{t.roles.joinedColumn}</th>
                     </tr>
@@ -520,8 +689,13 @@ export function TeamRolesView({ density, onGoToSettings }: TeamRolesViewProps) {
                           : null;
                       return (
                         <tr key={`${member.workspace_id}-${member.user_id}`}>
-                          <td className="px-5 py-3 font-mono text-xs text-[#0F172A] break-all">
-                            {member.user_id}
+                          <td className="px-5 py-3 text-xs text-[#0F172A] break-all">
+                            {member.full_name && (
+                              <p className="font-semibold text-[#0F172A] mb-0.5">{member.full_name}</p>
+                            )}
+                            <span className="font-mono text-[11px] text-[#475569]">
+                              {member.user_id}
+                            </span>
                             {isSelf && (
                               <span className="ml-2 inline-flex items-center px-1.5 py-0.5 rounded bg-[#EFF6FF] text-[#1D4ED8] font-sans font-medium">
                                 {t.roles.youBadge}
@@ -672,6 +846,251 @@ export function TeamRolesView({ density, onGoToSettings }: TeamRolesViewProps) {
                   )}
                 </>
               )}
+            </div>
+
+            {/* Member Invitation Workflow (Proposal 006 aware) */}
+            {isTrainerOrAdmin && (
+              <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+                <div className="px-5 py-3.5 border-b border-[#F1F5F9] flex items-center gap-2">
+                  <MailPlus className="w-4 h-4 text-[#1D4ED8]" aria-hidden="true" />
+                  <h3 className="text-sm font-semibold text-[#0F172A]">
+                    {locale === 'bn' ? 'সদস্য আমন্ত্রণ (Invitations)' : 'Member Invitations'}
+                  </h3>
+                </div>
+                <div className="p-5 space-y-4">
+                  {inviteMigrationMissing && (
+                    <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E]">
+                      <p className="font-semibold">
+                        {locale === 'bn'
+                          ? 'ডাটাবেস টেবিল এখনও প্রস্তুত নয় (Proposal 006)'
+                          : 'Invitation table pending setup (SQL Proposal 006)'}
+                      </p>
+                      <p className="mt-1 font-mono break-all">{inviteMigrationMissing}</p>
+                    </div>
+                  )}
+                  {inviteError && (
+                    <p role="alert" className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2">
+                      {inviteError}
+                    </p>
+                  )}
+                  <form onSubmit={(e) => void handleCreateInvitation(e)} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                    <label className="md:col-span-4 text-xs text-[#334155] space-y-1">
+                      <span>{locale === 'bn' ? 'ইমেইল' : 'Email'}</span>
+                      <input
+                        type="email"
+                        required
+                        value={inviteEmail}
+                        onChange={(e) => setInviteEmail(e.target.value)}
+                        placeholder="member@example.com"
+                        className="w-full h-9 rounded-lg border border-[#CBD5E1] px-3 text-xs"
+                      />
+                    </label>
+                    <label className="md:col-span-3 text-xs text-[#334155] space-y-1">
+                      <span>{locale === 'bn' ? 'নির্ধারিত ভূমিকা' : 'Intended role'}</span>
+                      <select
+                        value={inviteRole}
+                        onChange={(e) => setInviteRole(e.target.value as Exclude<UserRole, 'super_admin'>)}
+                        className="w-full h-9 rounded-lg border border-[#CBD5E1] px-2.5 text-xs bg-white"
+                      >
+                        <option value="team_member">team_member</option>
+                        <option value="student_viewer">student_viewer</option>
+                        {canManageRoles && <option value="admin_trainer">admin_trainer</option>}
+                      </select>
+                    </label>
+                    <label className="md:col-span-2 text-xs text-[#334155] space-y-1">
+                      <span>{locale === 'bn' ? 'মেয়াদ (দিন)' : 'Expiry (days)'}</span>
+                      <input
+                        type="number"
+                        min={1}
+                        max={60}
+                        value={inviteDays}
+                        onChange={(e) => setInviteDays(Math.min(60, Math.max(1, Number(e.target.value) || 14)))}
+                        className="w-full h-9 rounded-lg border border-[#CBD5E1] px-2.5 text-xs"
+                      />
+                    </label>
+                    <div className="md:col-span-3">
+                      <Button type="submit" variant="primary" size="sm" disabled={inviteBusy} className="w-full h-9">
+                        {locale === 'bn' ? 'আমন্ত্রণ রেকর্ড করুন' : 'Create invitation'}
+                      </Button>
+                    </div>
+                    <label className="md:col-span-12 text-xs text-[#334155] space-y-1">
+                      <span>{locale === 'bn' ? 'নোট (ঐচ্ছিক)' : 'Note (optional)'}</span>
+                      <input
+                        type="text"
+                        maxLength={400}
+                        value={inviteNote}
+                        onChange={(e) => setInviteNote(e.target.value)}
+                        placeholder={
+                          locale === 'bn'
+                            ? 'আমন্ত্রণ কখনোই স্বয়ংক্রিয়ভাবে super_admin দেয় না।'
+                            : 'Invitations never grant super_admin automatically.'
+                        }
+                        className="w-full h-8 rounded-lg border border-[#CBD5E1] px-3 text-xs"
+                      />
+                    </label>
+                  </form>
+
+                  {invitations.length === 0 ? (
+                    <p className="text-xs text-[#64748B]">
+                      {locale === 'bn' ? 'কোনো আমন্ত্রণ রেকর্ড পাওয়া যায়নি।' : 'No invitation records yet.'}
+                    </p>
+                  ) : (
+                    <ul className="divide-y divide-[#F1F5F9] border border-[#E2E8F0] rounded-lg">
+                      {invitations.map((inv) => (
+                        <li key={inv.id} className="px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                          <div className="min-w-0">
+                            <p className="font-medium text-[#0F172A] break-all">{inv.email}</p>
+                            <p className="text-[#64748B]">
+                              {inv.intended_role} · {inv.status} · {locale === 'bn' ? 'মেয়াদ' : 'expires'}: {inv.expires_at.slice(0, 10)}
+                            </p>
+                          </div>
+                          {inv.status === 'pending' && (
+                            <Button
+                              variant="secondary"
+                              size="sm"
+                              disabled={inviteBusy}
+                              onClick={() => void handleRevokeInvitation(inv.id)}
+                            >
+                              {locale === 'bn' ? 'বাতিল' : 'Revoke'}
+                            </Button>
+                          )}
+                        </li>
+                      ))}
+                    </ul>
+                  )}
+                </div>
+              </div>
+            )}
+
+            {/* Trainer Sign-Off Workflow (Proposal 005 aware) */}
+            <div className="rounded-xl border border-[#E2E8F0] bg-white overflow-hidden">
+              <div className="px-5 py-3.5 border-b border-[#F1F5F9] flex items-center gap-2">
+                <ClipboardCheck className="w-4 h-4 text-[#4338CA]" aria-hidden="true" />
+                <h3 className="text-sm font-semibold text-[#0F172A]">
+                  {locale === 'bn' ? 'প্রশিক্ষক সাইন-অফ ও যাচাই ইতিহাস' : 'Trainer Sign-Off & Verification History'}
+                </h3>
+              </div>
+              <div className="p-5 space-y-4">
+                {signoffMigrationMissing && (
+                  <div className="rounded-lg border border-[#FDE68A] bg-[#FFFBEB] px-4 py-3 text-xs text-[#92400E]">
+                    <p className="font-semibold">
+                      {locale === 'bn'
+                        ? 'প্রশিক্ষক সাইন-অফ টেবিল প্রস্তুত নয় (Proposal 005)'
+                        : 'Trainer sign-off table pending setup (SQL Proposal 005)'}
+                    </p>
+                    <p className="mt-1 font-mono break-all">{signoffMigrationMissing}</p>
+                  </div>
+                )}
+                {signoffError && (
+                  <p role="alert" className="text-xs text-[#991B1B] bg-[#FEF2F2] border border-[#FECACA] rounded-lg px-3 py-2">
+                    {signoffError}
+                  </p>
+                )}
+                {signoffNotice && (
+                  <p role="status" className="text-xs text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] rounded-lg px-3 py-2">
+                    {signoffNotice}
+                  </p>
+                )}
+
+                {isTrainerOrAdmin && (
+                  <form onSubmit={(e) => void handleSaveSignoff(e)} className="grid grid-cols-1 md:grid-cols-12 gap-2.5 items-end">
+                    <label className="md:col-span-4 text-xs text-[#334155] space-y-1">
+                      <span>{locale === 'bn' ? 'শিক্ষার্থী / সদস্য' : 'Learner / member'}</span>
+                      <select
+                        value={signoffLearnerId}
+                        onChange={(e) => setSignoffLearnerId(e.target.value)}
+                        className="w-full h-9 rounded-lg border border-[#CBD5E1] px-2.5 text-xs bg-white"
+                      >
+                        {snapshot.members.map((m) => (
+                          <option key={m.user_id} value={m.user_id}>
+                            {m.full_name ? `${m.full_name} (${m.user_id.slice(0, 8)})` : m.user_id}
+                          </option>
+                        ))}
+                      </select>
+                    </label>
+                    <label className="md:col-span-3 text-xs text-[#334155] space-y-1">
+                      <span>{locale === 'bn' ? 'মডিউল আইডি' : 'Module ID'}</span>
+                      <input
+                        type="text"
+                        required
+                        maxLength={80}
+                        value={signoffModuleId}
+                        onChange={(e) => setSignoffModuleId(e.target.value)}
+                        className="w-full h-9 rounded-lg border border-[#CBD5E1] px-3 text-xs font-mono"
+                      />
+                    </label>
+                    <label className="md:col-span-2 text-xs text-[#334155] space-y-1">
+                      <span>{locale === 'bn' ? 'অবস্থা' : 'Status'}</span>
+                      <select
+                        value={signoffStatus}
+                        onChange={(e) => setSignoffStatus(e.target.value as 'pending' | 'verified' | 'needs_review')}
+                        className="w-full h-9 rounded-lg border border-[#CBD5E1] px-2.5 text-xs bg-white"
+                      >
+                        <option value="verified">verified</option>
+                        <option value="needs_review">needs_review</option>
+                        <option value="pending">pending</option>
+                      </select>
+                    </label>
+                    <div className="md:col-span-3">
+                      <Button type="submit" variant="primary" size="sm" disabled={signoffBusy} className="w-full h-9">
+                        {locale === 'bn' ? 'সাইন-অফ সংরক্ষণ' : 'Save sign-off'}
+                      </Button>
+                    </div>
+                    <label className="md:col-span-12 text-xs text-[#334155] space-y-1">
+                      <span>{locale === 'bn' ? 'প্রশিক্ষক মন্তব্য' : 'Trainer note'}</span>
+                      <input
+                        type="text"
+                        maxLength={1000}
+                        value={signoffNote}
+                        onChange={(e) => setSignoffNote(e.target.value)}
+                        className="w-full h-8 rounded-lg border border-[#CBD5E1] px-3 text-xs"
+                      />
+                    </label>
+                  </form>
+                )}
+
+                {signoffs.length === 0 ? (
+                  <p className="text-xs text-[#64748B]">
+                    {locale === 'bn' ? 'কোনো সাইন-অফ ইতিহাস নেই।' : 'No trainer sign-off records yet.'}
+                  </p>
+                ) : (
+                  <div className="overflow-x-auto border border-[#E2E8F0] rounded-lg">
+                    <table className="w-full min-w-[520px] text-xs border-collapse">
+                      <thead>
+                        <tr className="bg-[#F8FAFC] border-b border-[#E2E8F0] text-[#475569]">
+                          <th className="text-left px-4 py-2 font-semibold">{locale === 'bn' ? 'শিক্ষার্থী' : 'Learner'}</th>
+                          <th className="text-left px-4 py-2 font-semibold">{locale === 'bn' ? 'মডিউল' : 'Module'}</th>
+                          <th className="text-left px-4 py-2 font-semibold">{locale === 'bn' ? 'অবস্থা' : 'Status'}</th>
+                          <th className="text-left px-4 py-2 font-semibold">{locale === 'bn' ? 'নোট' : 'Note'}</th>
+                          <th className="text-left px-4 py-2 font-semibold">{locale === 'bn' ? 'সময়' : 'Reviewed'}</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[#F1F5F9]">
+                        {signoffs.map((s) => {
+                          const learnerLabel = memberNameById.get(s.learner_id);
+                          return (
+                            <tr key={s.id}>
+                              <td className="px-4 py-2 text-[#0F172A]">
+                                {learnerLabel ?? (
+                                  <span className="text-[#64748B] italic">
+                                    {locale === 'bn' ? 'নিষ্ক্রিয়/অনুপলব্ধ সদস্য' : 'Inactive / unavailable'} ({s.learner_id.slice(0, 8)})
+                                  </span>
+                                )}
+                              </td>
+                              <td className="px-4 py-2 font-mono">{s.module_id}</td>
+                              <td className="px-4 py-2 font-medium">{s.status}</td>
+                              <td className="px-4 py-2 text-[#475569]">{s.trainer_note || '—'}</td>
+                              <td className="px-4 py-2 font-mono text-[#64748B]">
+                                {s.reviewed_at.slice(0, 16).replace('T', ' ')}
+                              </td>
+                            </tr>
+                          );
+                        })}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </div>
             </div>
           </div>
         )}

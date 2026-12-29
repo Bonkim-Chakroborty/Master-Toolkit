@@ -8,6 +8,7 @@ import { rowsToCsvString, type StructuredReport } from '../../utils/exportEngine
 import { readJsonStorage, removeStorageKey, writeJsonStorage } from '../../utils/storage';
 import { ExportToolbar } from '../../components/export/ExportToolbar';
 import { Button } from '../../components/ui/Button';
+import { ConfirmInline } from '../../components/ui/ConfirmInline';
 
 interface SavedUtmRow {
   id: string;
@@ -35,6 +36,7 @@ export function UtmBuilderWorkbench() {
   const [rows, setRows] = useState<SavedUtmRow[]>(() =>
     readJsonStorage<SavedUtmRow[]>(STORAGE_KEY, 1, [])
   );
+  const [confirmClearSheet, setConfirmClearSheet] = useState(false);
 
   useEffect(() => {
     writeJsonStorage(STORAGE_KEY, 1, rows);
@@ -66,14 +68,9 @@ export function UtmBuilderWorkbench() {
   };
 
   const handleClearSheet = () => {
-    const ok = window.confirm(
-      locale === 'bn'
-        ? 'সংরক্ষিত সব UTM লিংক মুছে ফেলতে চান?'
-        : 'Clear all saved UTM rows from local storage?'
-    );
-    if (!ok) return;
     removeStorageKey(STORAGE_KEY);
     setRows([]);
+    setConfirmClearSheet(false);
   };
 
   const buildReport = (): StructuredReport => ({
@@ -264,10 +261,22 @@ export function UtmBuilderWorkbench() {
               {locale === 'bn' ? 'সংরক্ষিত ক্যাম্পেইন তালিকা' : 'Saved Campaign Link Sheet'} (
               {rows.length})
             </h2>
-            <Button variant="ghost" size="sm" onClick={handleClearSheet}>
-              <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
-              <span>{locale === 'bn' ? 'সব মুছুন' : 'Clear sheet'}</span>
-            </Button>
+            {confirmClearSheet ? (
+              <ConfirmInline
+                message={
+                  locale === 'bn' ? 'সব UTM লিংক মুছবেন?' : 'Clear all saved UTM rows?'
+                }
+                confirmLabel={locale === 'bn' ? 'নিশ্চিত মুছুন' : 'Confirm'}
+                cancelLabel={locale === 'bn' ? 'বাতিল' : 'Cancel'}
+                onConfirm={handleClearSheet}
+                onCancel={() => setConfirmClearSheet(false)}
+              />
+            ) : (
+              <Button variant="ghost" size="sm" onClick={() => setConfirmClearSheet(true)}>
+                <RotateCcw className="w-3.5 h-3.5" aria-hidden="true" />
+                <span>{locale === 'bn' ? 'সব মুছুন' : 'Clear sheet'}</span>
+              </Button>
+            )}
           </div>
           <div className="overflow-x-auto">
             <table className="w-full min-w-[600px] text-xs border-collapse">

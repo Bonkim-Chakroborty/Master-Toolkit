@@ -6,9 +6,13 @@ import type { WorkspaceArtifactRow } from './lib/supabase/artifacts';
 import { canRoleAccessTool } from './utils/toolFilters';
 import {
   buildHashForView,
+  buildPathForView,
+  isAuthCallbackHash,
   isAuthRecoveryHash,
   parseViewFromHash,
+  resolveViewFromLocation,
 } from './utils/routing';
+import { resolveArtifactEditor } from './utils/artifactRouting';
 import { recordRecentTool } from './utils/storage';
 import type { WorkspaceViewId } from './types/navigation';
 import type { ToolDescriptor, ToolFilterCriteria } from './types/tools';
@@ -63,7 +67,7 @@ const NON_TOOL_VIEWS = new Set<WorkspaceViewId>([
 
 function readInitialView(): WorkspaceViewId {
   if (typeof window === 'undefined') return 'dashboard';
-  return parseViewFromHash(window.location.hash) ?? 'dashboard';
+  return resolveViewFromLocation(window.location);
 }
 
 function WorkspaceShell() {
@@ -98,21 +102,36 @@ function WorkspaceShell() {
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const syncFromLocation = () => {
+      if (isAuthRecoveryHash(window.location.hash)) {
+        setAuthModalOpen(true);
+        return;
+      }
+      const next = resolveViewFromLocation(window.location);
+      setActiveView(next);
+      if (!NON_TOOL_VIEWS.has(next)) {
+        recordRecentTool(next);
+      }
+    };
     const onHashChange = () => {
       if (isAuthRecoveryHash(window.location.hash)) {
         setAuthModalOpen(true);
         return;
       }
-      const next = parseViewFromHash(window.location.hash);
-      if (next) {
-        setActiveView(next);
-        if (!NON_TOOL_VIEWS.has(next)) {
-          recordRecentTool(next);
+      const fromHash = parseViewFromHash(window.location.hash);
+      if (fromHash) {
+        setActiveView(fromHash);
+        if (!NON_TOOL_VIEWS.has(fromHash)) {
+          recordRecentTool(fromHash);
         }
       }
     };
+    window.addEventListener('popstate', syncFromLocation);
     window.addEventListener('hashchange', onHashChange);
-    return () => window.removeEventListener('hashchange', onHashChange);
+    return () => {
+      window.removeEventListener('popstate', syncFromLocation);
+      window.removeEventListener('hashchange', onHashChange);
+    };
   }, []);
 
   useEffect(() => {
@@ -137,10 +156,17 @@ function WorkspaceShell() {
     if (!NON_TOOL_VIEWS.has(view)) {
       recordRecentTool(view);
     }
-    if (typeof window !== 'undefined') {
-      const nextHash = buildHashForView(view);
-      if (window.location.hash !== nextHash && !isAuthRecoveryHash(window.location.hash)) {
-        window.location.hash = nextHash;
+    if (typeof window !== 'undefined' && !isAuthCallbackHash(window.location.hash)) {
+      const nextPath = buildPathForView(view);
+      try {
+        if (window.location.pathname !== nextPath || window.location.hash) {
+          window.history.pushState({ view }, '', nextPath);
+        }
+      } catch {
+        const nextHash = buildHashForView(view);
+        if (window.location.hash !== nextHash) {
+          window.location.hash = nextHash;
+        }
       }
     }
     window.scrollTo({ top: 0, behavior: 'auto' });
@@ -148,14 +174,12 @@ function WorkspaceShell() {
 
   const handleOpenArtifact = useCallback(
     (artifact: WorkspaceArtifactRow) => {
-      setLoadedArtifact(artifact);
-      if (artifact.artifact_type === 'seo_audit') {
-        handleNavigate('seo_audit');
-      } else if (artifact.artifact_type === 'woo_catalog') {
-        handleNavigate('woocommerce');
-      } else if (artifact.artifact_type === 'ai_copy') {
-        handleNavigate('ai_copy');
+      const target = resolveArtifactEditor(artifact);
+      if (!target.supported || !target.view || target.opensInQuickBuilder) {
+        return;
       }
+      setLoadedArtifact(artifact);
+      handleNavigate(target.view);
     },
     [handleNavigate]
   );
@@ -225,7 +249,11 @@ function WorkspaceShell() {
           )}
 
           {activeView === 'seo_brief' && (
-            <SeoBriefView onOpenAuthModal={() => setAuthModalOpen(true)} />
+            <SeoBriefView
+              onOpenAuthModal={() => setAuthModalOpen(true)}
+              loadedArtifact={loadedArtifact}
+              onClearLoadedArtifact={handleClearLoadedArtifact}
+            />
           )}
 
           {activeView === 'woocommerce' && (
@@ -278,7 +306,12 @@ function WorkspaceShell() {
           {activeView === 'email_sequence' && (
             <EmailSequenceWorkbench onOpenAuthModal={() => setAuthModalOpen(true)} />
           )}
-          {activeView === 'quiz_builder' && <QuizRubricWorkbench />}
+          {activeView === 'quiz_builder' && (
+            <QuizRubricWorkbench
+              loadedArtifact={loadedArtifact}
+              onClearLoadedArtifact={handleClearLoadedArtifact}
+            />
+          )}
           {activeView === 'web_vitals' && (
             <ChecklistWorkbench
               eyebrow={{ en: 'Web Development · Release QA', bn: 'ওয়েব ডেভেলপমেন্ট · রিলিজ QA' }}
@@ -293,6 +326,8 @@ function WorkspaceShell() {
               storageKey="master_toolkit_web_vitals_v1"
               toolSlug="launch-web-vitals-audit"
               minRole="admin_trainer"
+              loadedArtifact={loadedArtifact}
+              onClearLoadedArtifact={handleClearLoadedArtifact}
             />
           )}
           {activeView === 'fundamentals_syllabus' && (
@@ -310,6 +345,8 @@ function WorkspaceShell() {
               toolSlug="computer-fundamentals-syllabus"
               showTrainerSignOff
               minRole="student_viewer"
+              loadedArtifact={loadedArtifact}
+              onClearLoadedArtifact={handleClearLoadedArtifact}
             />
           )}
         </main>

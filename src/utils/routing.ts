@@ -1,9 +1,12 @@
 import type { WorkspaceViewId } from '../types/navigation';
 
 /**
- * Lightweight hash-based view routing so browser refresh, Back/Forward, and direct
- * deep links work reliably inside both standard hosts and sandboxed iframes
- * without interfering with static asset paths.
+ * Dual pathname + hash view routing:
+ * - Direct pathname URLs (e.g. /tools/seo-brief) open the requested view reliably
+ *   on load, refresh, Back, and Forward.
+ * - Existing #/ hash URLs remain supported for backwards compatibility and
+ *   sandboxed iframe fallback.
+ * - Supabase auth callback / recovery hashes are preserved untouched.
  */
 export const VIEW_TO_PATH: Record<WorkspaceViewId, string> = {
   dashboard: '/',
@@ -55,10 +58,44 @@ export function normalizeRoutePath(rawHashOrPath: string): string {
   return withLeading.replace(/\/+$/, '') || '/';
 }
 
+export function isAuthCallbackHash(hash: string): boolean {
+  return /(?:^#|&|\?)(?:access_token|refresh_token|error|type)=/i.test(hash);
+}
+
 export function parseViewFromHash(hash: string): WorkspaceViewId | null {
+  if (!hash) return null;
   const normalized = normalizeRoutePath(hash);
   if (!normalized) return null;
   return PATH_TO_VIEW.get(normalized) ?? null;
+}
+
+export function parseViewFromPath(pathname: string): WorkspaceViewId | null {
+  if (!pathname) return null;
+  const normalized = normalizeRoutePath(pathname);
+  if (!normalized) return null;
+  return PATH_TO_VIEW.get(normalized) ?? null;
+}
+
+/**
+ * Resolves the active view from both window.location.hash and window.location.pathname.
+ * Priority:
+ * 1. Explicit hash route (e.g. #/tools/seo-brief) if valid — preserves legacy links.
+ * 2. Direct pathname route (e.g. /tools/seo-brief) — even during auth callback hashes.
+ * 3. Safe fallback to 'dashboard' for unknown paths.
+ */
+export function resolveViewFromLocation(location: {
+  pathname: string;
+  hash: string;
+}): WorkspaceViewId {
+  const hashView = parseViewFromHash(location.hash);
+  if (hashView) return hashView;
+  const pathView = parseViewFromPath(location.pathname);
+  if (pathView) return pathView;
+  return 'dashboard';
+}
+
+export function buildPathForView(view: WorkspaceViewId): string {
+  return VIEW_TO_PATH[view] ?? '/';
 }
 
 export function buildHashForView(view: WorkspaceViewId): string {

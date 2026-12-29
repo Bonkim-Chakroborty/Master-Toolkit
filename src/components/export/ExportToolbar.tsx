@@ -1,10 +1,11 @@
 import { useState } from 'react';
-import { Check, CloudUpload, Download, FileCode2, FileSpreadsheet, FileText } from 'lucide-react';
+import { Check, CloudUpload, Download, FileCode2, FileDown, FileSpreadsheet, FileText } from 'lucide-react';
 import { useI18n } from '../../i18n/I18nContext';
 import {
   downloadCsv,
   downloadDocx,
   downloadJson,
+  downloadPdf,
   downloadTxt,
   reportToCsvString,
   reportToPlainText,
@@ -31,12 +32,12 @@ export function ExportToolbar({
   disabled = false,
 }: ExportToolbarProps) {
   const { t } = useI18n();
-  const [busy, setBusy] = useState<'docx' | 'save' | null>(null);
-  const [feedback, setFeedback] = useState<{ tone: 'ok' | 'err'; text: string } | null>(null);
+  const [busy, setBusy] = useState<'docx' | 'pdf' | 'save' | null>(null);
+  const [feedback, setFeedback] = useState<{ tone: 'ok' | 'warn' | 'err'; text: string } | null>(null);
 
-  const showToast = (tone: 'ok' | 'err', text: string) => {
+  const showToast = (tone: 'ok' | 'warn' | 'err', text: string, ms = 3500) => {
     setFeedback({ tone, text });
-    window.setTimeout(() => setFeedback(null), 3500);
+    window.setTimeout(() => setFeedback(null), ms);
   };
 
   const handleCsv = () => {
@@ -66,6 +67,22 @@ export function ExportToolbar({
       showToast('ok', `${t.phase2.common.exportSuccess}: TXT`);
     } catch {
       showToast('err', t.phase2.common.exportError);
+    }
+  };
+
+  const handlePdf = async () => {
+    setBusy('pdf');
+    try {
+      const res = await downloadPdf(slugifyFilename(filenameBase), buildReport());
+      if (res.containsBangla && res.banglaWarning) {
+        showToast('warn', res.banglaWarning, 8000);
+      } else {
+        showToast('ok', `${t.phase2.common.exportSuccess}: PDF (${res.pageCount}p)`);
+      }
+    } catch {
+      showToast('err', t.phase2.common.exportError);
+    } finally {
+      setBusy(null);
     }
   };
 
@@ -111,6 +128,15 @@ export function ExportToolbar({
         <span>{t.phase2.common.exportTxt}</span>
       </Button>
       <Button
+        variant="secondary"
+        size="sm"
+        onClick={() => void handlePdf()}
+        disabled={disabled || busy === 'pdf'}
+      >
+        <FileDown className="w-3.5 h-3.5" aria-hidden="true" />
+        <span>{busy === 'pdf' ? '...' : t.phase2.common.exportPdf}</span>
+      </Button>
+      <Button
         variant="primary"
         size="sm"
         onClick={() => void handleDocx()}
@@ -134,10 +160,14 @@ export function ExportToolbar({
         <span
           role="status"
           className={`text-xs font-medium inline-flex items-center gap-1 ${
-            feedback.tone === 'ok' ? 'text-[#15803D]' : 'text-[#B91C1C]'
+            feedback.tone === 'ok'
+              ? 'text-[#15803D]'
+              : feedback.tone === 'warn'
+                ? 'text-[#B45309]'
+                : 'text-[#B91C1C]'
           }`}
         >
-          {feedback.tone === 'ok' && <Check className="w-3.5 h-3.5" aria-hidden="true" />}
+          {feedback.tone === 'ok' && <Check className="w-3.5 h-3.5 shrink-0" aria-hidden="true" />}
           <span>{feedback.text}</span>
         </span>
       )}

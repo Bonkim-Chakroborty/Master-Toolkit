@@ -18,6 +18,7 @@ import { copyTextToClipboard } from '../../utils/clipboard';
 import { downloadTxt } from '../../utils/exportEngine';
 import { readJsonStorage, removeStorageKey, writeJsonStorage } from '../../utils/storage';
 import { Button } from '../../components/ui/Button';
+import { ConfirmInline } from '../../components/ui/ConfirmInline';
 
 const SAMPLE_JSON =
   '{\n  "workspace": "Master Toolkit",\n  "features": ["seo", "woocommerce", "utm"],\n  "active": true\n}';
@@ -111,6 +112,7 @@ export function JsonFormatterWorkbench() {
   const [history, setHistory] = useState<JsonHistoryEntry[]>(() =>
     readJsonStorage<JsonHistoryEntry[]>(HISTORY_STORAGE_KEY, 1, [])
   );
+  const [confirmClearHistory, setConfirmClearHistory] = useState(false);
 
   useEffect(() => {
     writeJsonStorage(HISTORY_STORAGE_KEY, 1, history);
@@ -150,14 +152,9 @@ export function JsonFormatterWorkbench() {
   };
 
   const handleClearHistory = () => {
-    const ok = window.confirm(
-      locale === 'bn'
-        ? 'সংরক্ষিত সব JSON হিস্ট্রি মুছে ফেলতে চান?'
-        : 'Clear all saved local JSON history items?'
-    );
-    if (!ok) return;
     removeStorageKey(HISTORY_STORAGE_KEY);
     setHistory([]);
+    setConfirmClearHistory(false);
   };
 
   if (!allowed) {
@@ -395,9 +392,21 @@ export function JsonFormatterWorkbench() {
                 {history.length})
               </span>
             </h2>
-            <Button variant="ghost" size="sm" onClick={handleClearHistory}>
-              {locale === 'bn' ? 'সব মুছুন' : 'Clear history'}
-            </Button>
+            {confirmClearHistory ? (
+              <ConfirmInline
+                message={
+                  locale === 'bn' ? 'সব JSON হিস্ট্রি মুছবেন?' : 'Clear all JSON history?'
+                }
+                confirmLabel={locale === 'bn' ? 'নিশ্চিত মুছুন' : 'Confirm'}
+                cancelLabel={locale === 'bn' ? 'বাতিল' : 'Cancel'}
+                onConfirm={handleClearHistory}
+                onCancel={() => setConfirmClearHistory(false)}
+              />
+            ) : (
+              <Button variant="ghost" size="sm" onClick={() => setConfirmClearHistory(true)}>
+                {locale === 'bn' ? 'সব মুছুন' : 'Clear history'}
+              </Button>
+            )}
           </div>
           <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-2">
             {history.map((item) => (

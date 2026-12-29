@@ -46,6 +46,22 @@ import {
   FUNDAMENTALS_SYLLABUS_CHECKLIST,
   WEB_VITALS_CHECKLIST,
 } from './data/toolkitReferenceData';
+import { CodeSnippetHubView } from './views/tools/web/CodeSnippetHubView';
+import { LiveCodePreviewView } from './views/tools/web/LiveCodePreviewView';
+import { RobotsValidatorView } from './views/tools/web/RobotsValidatorView';
+import { SitemapValidatorView } from './views/tools/web/SitemapValidatorView';
+import { SchemaGeneratorView } from './views/tools/web/SchemaGeneratorView';
+import { CssGridGeneratorView } from './views/tools/web/CssGridGeneratorView';
+import { FlexboxGeneratorView } from './views/tools/web/FlexboxGeneratorView';
+import { FacebookPageAuditView } from './views/tools/marketing/FacebookPageAuditView';
+import { LandingPageCroView } from './views/tools/marketing/LandingPageCroView';
+import { BatchCohortManagerView } from './views/tools/training/BatchCohortManagerView';
+import { AttendanceTrackerView } from './views/tools/training/AttendanceTrackerView';
+import { HomeworkTrackerView } from './views/tools/training/HomeworkTrackerView';
+import { CertificateGeneratorView } from './views/tools/training/CertificateGeneratorView';
+import { AdmitCardGeneratorView } from './views/tools/training/AdmitCardGeneratorView';
+import { MarksheetGeneratorView } from './views/tools/training/MarksheetGeneratorView';
+import { AttachmentLogView } from './views/tools/training/AttachmentLogView';
 
 const INITIAL_FILTERS: ToolFilterCriteria = {
   query: '',
@@ -349,6 +365,23 @@ function WorkspaceShell() {
               onClearLoadedArtifact={handleClearLoadedArtifact}
             />
           )}
+
+          {activeView === 'snippet_hub' && <CodeSnippetHubView />}
+          {activeView === 'live_preview' && <LiveCodePreviewView />}
+          {activeView === 'robots_validator' && <RobotsValidatorView />}
+          {activeView === 'sitemap_validator' && <SitemapValidatorView />}
+          {activeView === 'schema_generator' && <SchemaGeneratorView />}
+          {activeView === 'css_grid_gen' && <CssGridGeneratorView />}
+          {activeView === 'flexbox_gen' && <FlexboxGeneratorView />}
+          {activeView === 'fb_page_audit' && <FacebookPageAuditView />}
+          {activeView === 'landing_cro' && <LandingPageCroView />}
+          {activeView === 'batch_manager' && <BatchCohortManagerView />}
+          {activeView === 'attendance_tracker' && <AttendanceTrackerView />}
+          {activeView === 'homework_tracker' && <HomeworkTrackerView />}
+          {activeView === 'certificate_generator' && <CertificateGeneratorView />}
+          {activeView === 'admit_card_generator' && <AdmitCardGeneratorView />}
+          {activeView === 'marksheet_generator' && <MarksheetGeneratorView />}
+          {activeView === 'attachment_log' && <AttachmentLogView />}
         </main>
 
         <footer className="border-t border-[#E2E8F0] px-4 sm:px-6 lg:px-8 py-4 mt-auto">

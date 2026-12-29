@@ -1,22 +1,35 @@
 import {
+  Award,
   BarChart3,
   BookOpen,
   Braces,
+  Briefcase,
+  CalendarCheck,
+  CheckSquare,
+  ClipboardList,
   Code2,
+  Columns3,
   Download,
+  FileCode2,
   FileText,
   Gauge,
   Globe,
   GraduationCap,
+  IdCard,
   Keyboard,
   LayoutGrid,
   Mail,
+  Map,
   Megaphone,
+  Play,
   Presentation,
   Search,
+  Share2,
+  ShieldCheck,
   ShoppingBag,
   Sparkles,
   TrendingUp,
+  Users,
 } from 'lucide-react';
 import type { ToolDescriptor } from '../../types/tools';
 
@@ -64,5 +77,31 @@ export function ToolIcon({
       return <ShoppingBag className={className} aria-hidden="true" />;
     case 'download':
       return <Download className={className} aria-hidden="true" />;
+    case 'play':
+      return <Play className={className} aria-hidden="true" />;
+    case 'shield':
+      return <ShieldCheck className={className} aria-hidden="true" />;
+    case 'map':
+      return <Map className={className} aria-hidden="true" />;
+    case 'columns':
+      return <Columns3 className={className} aria-hidden="true" />;
+    case 'checkSquare':
+      return <CheckSquare className={className} aria-hidden="true" />;
+    case 'calendarCheck':
+      return <CalendarCheck className={className} aria-hidden="true" />;
+    case 'clipboardList':
+      return <ClipboardList className={className} aria-hidden="true" />;
+    case 'award':
+      return <Award className={className} aria-hidden="true" />;
+    case 'idCard':
+      return <IdCard className={className} aria-hidden="true" />;
+    case 'users':
+      return <Users className={className} aria-hidden="true" />;
+    case 'briefcase':
+      return <Briefcase className={className} aria-hidden="true" />;
+    case 'facebook':
+      return <Share2 className={className} aria-hidden="true" />;
+    case 'fileCode':
+      return <FileCode2 className={className} aria-hidden="true" />;
   }
 }

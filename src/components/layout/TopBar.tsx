@@ -44,6 +44,22 @@ export function TopBar({
     email_sequence: t.nav.emailSequence,
     fundamentals_syllabus: t.nav.fundamentalsSyllabus,
     quiz_builder: t.nav.quizBuilder,
+    snippet_hub: t.nav.snippetHub,
+    live_preview: t.nav.livePreview,
+    robots_validator: t.nav.robotsValidator,
+    sitemap_validator: t.nav.sitemapValidator,
+    schema_generator: t.nav.schemaGenerator,
+    css_grid_gen: t.nav.cssGridGen,
+    flexbox_gen: t.nav.flexboxGen,
+    fb_page_audit: t.nav.fbPageAudit,
+    landing_cro: t.nav.landingCro,
+    attendance_tracker: t.nav.attendanceTracker,
+    homework_tracker: t.nav.homeworkTracker,
+    certificate_generator: t.nav.certificateGenerator,
+    admit_card_generator: t.nav.admitCardGenerator,
+    marksheet_generator: t.nav.marksheetGenerator,
+    batch_manager: t.nav.batchManager,
+    attachment_log: t.nav.attachmentLog,
   };
 
   return (

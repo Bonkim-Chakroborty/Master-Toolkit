@@ -27,9 +27,9 @@ import {
 import { calculateFunnelMetrics } from './toolkitHelpers';
 
 describe('Task 1: direct pathname + hash routing', () => {
-  it('resolves all 24 workspace views via direct pathname URLs', () => {
+  it('resolves all 40 workspace views via direct pathname URLs', () => {
     const entries = Object.entries(VIEW_TO_PATH);
-    assert.equal(entries.length, 24);
+    assert.equal(entries.length, 40);
     for (const [viewId, viewPath] of entries) {
       assert.equal(buildPathForView(viewId as keyof typeof VIEW_TO_PATH), viewPath);
       assert.equal(parseViewFromPath(viewPath), viewId);
@@ -340,11 +340,11 @@ describe('Task 4 & 5C & 5D: API tool access metadata and vercel.json hardening',
         }>;
         summary: { total: number; accessibleCount: number; restrictedCount: number };
       };
-      assert.equal(studentBody.items.length, 17);
-      assert.equal(studentBody.summary.accessibleCount, 4);
-      assert.equal(studentBody.summary.restrictedCount, 13);
-      assert.equal(studentBody.items.filter((i) => i.accessible).length, 4);
-      assert.equal(studentBody.items.filter((i) => i.access.accessible).length, 4);
+      assert.equal(studentBody.items.length, 33);
+      assert.equal(studentBody.summary.accessibleCount, 7);
+      assert.equal(studentBody.summary.restrictedCount, 26);
+      assert.equal(studentBody.items.filter((i) => i.accessible).length, 7);
+      assert.equal(studentBody.items.filter((i) => i.access.accessible).length, 7);
       for (const item of studentBody.items) {
         assert.equal(item.access.evaluatedForRole, 'student_viewer');
         assert.equal(item.access.accessible, item.accessible);
@@ -357,10 +357,10 @@ describe('Task 4 & 5C & 5D: API tool access metadata and vercel.json hardening',
         items: Array<{ accessible: boolean }>;
         summary: { accessibleCount: number; restrictedCount: number };
       };
-      assert.equal(adminBody.items.length, 17);
-      assert.equal(adminBody.summary.accessibleCount, 17);
+      assert.equal(adminBody.items.length, 33);
+      assert.equal(adminBody.summary.accessibleCount, 33);
       assert.equal(adminBody.summary.restrictedCount, 0);
-      assert.equal(adminBody.items.filter((i) => i.accessible).length, 17);
+      assert.equal(adminBody.items.filter((i) => i.accessible).length, 33);
     } finally {
       await new Promise<void>((resolve, reject) =>
         server.close((err) => (err ? reject(err) : resolve()))

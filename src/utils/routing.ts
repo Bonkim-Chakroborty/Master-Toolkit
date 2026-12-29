@@ -33,6 +33,22 @@ export const VIEW_TO_PATH: Record<WorkspaceViewId, string> = {
   formula_studio: '/tools/formula-studio',
   fundamentals_syllabus: '/tools/fundamentals-syllabus',
   quiz_builder: '/tools/quiz-builder',
+  snippet_hub: '/tools/snippet-hub',
+  live_preview: '/tools/live-preview',
+  robots_validator: '/tools/robots-validator',
+  sitemap_validator: '/tools/sitemap-validator',
+  schema_generator: '/tools/schema-generator',
+  css_grid_gen: '/tools/css-grid-generator',
+  flexbox_gen: '/tools/flexbox-generator',
+  fb_page_audit: '/tools/facebook-page-audit',
+  landing_cro: '/tools/landing-page-cro',
+  attendance_tracker: '/tools/attendance-tracker',
+  homework_tracker: '/tools/homework-tracker',
+  certificate_generator: '/tools/certificate-generator',
+  admit_card_generator: '/tools/admit-card-generator',
+  marksheet_generator: '/tools/marksheet-generator',
+  batch_manager: '/tools/batch-cohort-manager',
+  attachment_log: '/tools/industrial-attachment-log',
 };
 
 const PATH_TO_VIEW = new Map<string, WorkspaceViewId>();

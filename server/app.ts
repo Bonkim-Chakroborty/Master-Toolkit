@@ -17,6 +17,8 @@ import { inspectSupabaseUrl } from '../src/lib/supabase/url.ts';
 import { createAiRouter } from './routes/aiRoutes.ts';
 import { createAuthRoleRouter, createWorkspaceRouter } from './routes/workspaceRoutes.ts';
 import { createAssessmentRouter } from './routes/assessmentRoutes.ts';
+import { createTrainingRouter } from './routes/trainingRoutes.ts';
+import { createValidatorRouter } from './routes/validatorRoutes.ts';
 import { verifyIpRateLimiter } from './lib/rateLimit.ts';
 import type { BackendHealthStatus, UserRole } from '../src/types/auth.ts';
 import type { ToolCategory, ToolPhase } from '../src/types/tools.ts';
@@ -428,6 +430,10 @@ export function createApp() {
     serveProposalFile('006_quiz_assessments_and_invitations_proposal.sql', res);
   });
 
+  app.get('/api/migrations/training-proposal', (_req: Request, res: Response) => {
+    serveProposalFile('007_training_operations_proposal.sql', res);
+  });
+
   // Authoritative session role verification & public signup policy validation
   app.use('/api/auth', createAuthRoleRouter());
 
@@ -436,6 +442,12 @@ export function createApp() {
 
   // Protected education quiz/assessment engine routes (Proposal 006 aware, RLS-enforced)
   app.use('/api/assessments', createAssessmentRouter());
+
+  // Protected training operations routes (Proposal 007 aware, RLS-enforced)
+  app.use('/api/training', createTrainingRouter());
+
+  // SSRF-hardened validator fetch & Meta Graph API status check
+  app.use('/api/validators', createValidatorRouter());
 
   // Protected Phase 2 server-side AI routes (Supabase JWT + workspace RBAC + rate limit)
   app.use('/api/ai', createAiRouter());

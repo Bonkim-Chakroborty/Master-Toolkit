@@ -90,7 +90,7 @@ describe('storage utilities', () => {
 describe('hash routing utilities', () => {
   it('round-trips every WorkspaceViewId through buildHashForView and parseViewFromHash', () => {
     const entries = Object.entries(VIEW_TO_PATH);
-    assert.equal(entries.length, 24);
+    assert.equal(entries.length, 40);
     for (const [viewId] of entries) {
       const hash = buildHashForView(viewId as keyof typeof VIEW_TO_PATH);
       assert.equal(parseViewFromHash(hash), viewId);
@@ -157,8 +157,8 @@ describe('API registry and tool registry consistency', () => {
     assert.ok(API_ENDPOINT_REGISTRY.length >= 10);
   });
 
-  it('activates all 17 registered tools with valid viewIds', () => {
-    assert.equal(TOOL_REGISTRY.length, 17);
+  it('activates all 33 registered tools with valid viewIds', () => {
+    assert.equal(TOOL_REGISTRY.length, 33);
     for (const tool of TOOL_REGISTRY) {
       assert.equal(tool.status, 'active', `Expected active tool: ${tool.slug}`);
       assert.ok(tool.viewId && tool.viewId in VIEW_TO_PATH, `Invalid viewId for ${tool.slug}`);

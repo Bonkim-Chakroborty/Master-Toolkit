@@ -4,8 +4,8 @@ import express from "express";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
-import { createClient as createClient2 } from "@supabase/supabase-js";
-import { z as z4 } from "zod";
+import { createClient as createClient3 } from "@supabase/supabase-js";
+import { z as z6 } from "zod";
 
 // src/config/toolRegistry.ts
 var TOOL_REGISTRY = [
@@ -166,6 +166,188 @@ var TOOL_REGISTRY = [
       { en: "Printable sign-off summary", bn: "\u09AA\u09CD\u09B0\u09BF\u09A8\u09CD\u099F-\u0989\u09AA\u09AF\u09CB\u0997\u09C0 \u09B8\u09BE\u0987\u09A8-\u0985\u09AB \u09B8\u09BE\u09B0\u09B8\u0982\u0995\u09CD\u09B7\u09C7\u09AA" }
     ]
   },
+  {
+    id: "code-snippet-hub",
+    slug: "code-snippet-hub",
+    category: "web_dev",
+    phase: 2,
+    phaseWeekLabel: { en: "Phase 2 \xB7 Web Dev", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u0993\u09AF\u09BC\u09C7\u09AC \u09A1\u09C7\u09AD" },
+    status: "active",
+    viewId: "snippet_hub",
+    name: { en: "Code & Snippet Hub", bn: "\u0995\u09CB\u09A1 \u0993 \u09B8\u09CD\u09A8\u09BF\u09AA\u09C7\u099F \u09B9\u09BE\u09AC" },
+    shortDescription: {
+      en: "Searchable library of HTML, CSS, Bootstrap, Tailwind, JavaScript, and PHP snippets with syntax highlighting and JSON import/export.",
+      bn: "\u09B8\u09BF\u09A8\u099F\u09CD\u09AF\u09BE\u0995\u09CD\u09B8 \u09B9\u09BE\u0987\u09B2\u09BE\u0987\u099F\u09BF\u0982 \u0993 JSON \u0987\u09AE\u09AA\u09CB\u09B0\u09CD\u099F/\u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F\u09B8\u09B9 HTML, CSS, Bootstrap, Tailwind, JavaScript \u098F\u09AC\u0982 PHP \u09B8\u09CD\u09A8\u09BF\u09AA\u09C7\u099F \u09B2\u09BE\u0987\u09AC\u09CD\u09B0\u09C7\u09B0\u09BF\u0964"
+    },
+    detailedScope: {
+      en: "Includes built-in starter snippets, custom add/edit/delete, favorites, category filters, sorting, and safe client-side token highlighting.",
+      bn: "\u09AC\u09BF\u09B2\u09CD\u099F-\u0987\u09A8 \u0989\u09A6\u09BE\u09B9\u09B0\u09A3, \u0995\u09BE\u09B8\u09CD\u099F\u09AE \u09B8\u09CD\u09A8\u09BF\u09AA\u09C7\u099F \u09A4\u09C8\u09B0\u09BF/\u09B8\u09AE\u09CD\u09AA\u09BE\u09A6\u09A8\u09BE/\u09AE\u09C1\u099B\u09BE, \u09AB\u09C7\u09AD\u09BE\u09B0\u09BF\u099F, \u0995\u09CD\u09AF\u09BE\u099F\u09BE\u0997\u09B0\u09BF \u09AB\u09BF\u09B2\u09CD\u099F\u09BE\u09B0 \u0993 \u09A8\u09BF\u09B0\u09BE\u09AA\u09A6 \u09B8\u09BF\u09A8\u099F\u09CD\u09AF\u09BE\u0995\u09CD\u09B8 \u09B9\u09BE\u0987\u09B2\u09BE\u0987\u099F\u09BF\u0982\u0964"
+    },
+    iconKey: "fileCode",
+    requiredPermission: "tools:web_dev",
+    minimumRole: "team_member",
+    keywords: ["snippet", "code", "html", "css", "bootstrap", "tailwind", "javascript", "php", "\u0995\u09CB\u09A1", "\u09B8\u09CD\u09A8\u09BF\u09AA\u09C7\u099F"],
+    deliverables: [
+      { en: "6 language libraries with custom CRUD", bn: "\u09EC\u099F\u09BF \u09AD\u09BE\u09B7\u09BE\u09B0 \u0995\u09BE\u09B8\u09CD\u099F\u09AE \u09B8\u09CD\u09A8\u09BF\u09AA\u09C7\u099F \u09B2\u09BE\u0987\u09AC\u09CD\u09B0\u09C7\u09B0\u09BF" },
+      { en: "JSON import/export & favorites", bn: "JSON \u0987\u09AE\u09AA\u09CB\u09B0\u09CD\u099F/\u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F \u0993 \u09AB\u09C7\u09AD\u09BE\u09B0\u09BF\u099F" }
+    ]
+  },
+  {
+    id: "live-code-preview",
+    slug: "live-code-preview",
+    category: "web_dev",
+    phase: 2,
+    phaseWeekLabel: { en: "Phase 2 \xB7 Web Dev", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u0993\u09AF\u09BC\u09C7\u09AC \u09A1\u09C7\u09AD" },
+    status: "active",
+    viewId: "live_preview",
+    name: { en: "Live Code Preview", bn: "\u09B2\u09BE\u0987\u09AD \u0995\u09CB\u09A1 \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989" },
+    shortDescription: {
+      en: "Sandboxed browser playground for HTML, CSS, and JavaScript with responsive desktop, tablet, and mobile preview.",
+      bn: "\u09A1\u09C7\u09B8\u09CD\u0995\u099F\u09AA, \u099F\u09CD\u09AF\u09BE\u09AC\u09B2\u09C7\u099F \u0993 \u09AE\u09CB\u09AC\u09BE\u0987\u09B2 \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989\u09B8\u09B9 HTML, CSS \u0993 JavaScript-\u098F\u09B0 \u09B8\u09CD\u09AF\u09BE\u09A8\u09CD\u09A1\u09AC\u0995\u09CD\u09B8\u09A1 \u09AA\u09CD\u09B2\u09C7\u0997\u09CD\u09B0\u09BE\u0989\u09A8\u09CD\u09A1\u0964"
+    },
+    detailedScope: {
+      en: "Runs user code inside a restricted sandboxed iframe (allow-scripts only, no same-origin) with runtime error capture, starter templates, save/reopen, and HTML export.",
+      bn: "\u09B8\u09C1\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 \u09B8\u09CD\u09AF\u09BE\u09A8\u09CD\u09A1\u09AC\u0995\u09CD\u09B8\u09A1 \u0986\u0987\u09AB\u09CD\u09B0\u09C7\u09AE\u09C7 \u09B0\u09BE\u09A8\u099F\u09BE\u0987\u09AE \u098F\u09B0\u09B0 \u0995\u09CD\u09AF\u09BE\u09AA\u099A\u09BE\u09B0, \u099F\u09C7\u09AE\u09AA\u09CD\u09B2\u09C7\u099F, \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0993 \u09A1\u09BE\u0989\u09A8\u09B2\u09CB\u09A1 \u09B8\u09C1\u09AC\u09BF\u09A7\u09BE\u0964"
+    },
+    iconKey: "play",
+    requiredPermission: "tools:web_dev",
+    minimumRole: "team_member",
+    keywords: ["playground", "preview", "html", "css", "js", "sandbox", "live", "\u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989"],
+    deliverables: [
+      { en: "Isolated sandboxed iframe execution", bn: "\u09AC\u09BF\u099A\u09CD\u099B\u09BF\u09A8\u09CD\u09A8 \u09B8\u09CD\u09AF\u09BE\u09A8\u09CD\u09A1\u09AC\u0995\u09CD\u09B8\u09A1 \u0986\u0987\u09AB\u09CD\u09B0\u09C7\u09AE \u098F\u0995\u09CD\u09B8\u09BF\u0995\u09BF\u0989\u09B6\u09A8" },
+      { en: "Responsive viewports & saved projects", bn: "\u09B0\u09C7\u09B8\u09AA\u09A8\u09CD\u09B8\u09BF\u09AD \u09AD\u09BF\u0989\u09AA\u09CB\u09B0\u09CD\u099F \u0993 \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 \u09AA\u09CD\u09B0\u099C\u09C7\u0995\u09CD\u099F" }
+    ]
+  },
+  {
+    id: "robots-txt-validator",
+    slug: "robots-txt-validator",
+    category: "web_dev",
+    phase: 2,
+    phaseWeekLabel: { en: "Phase 2 \xB7 Technical SEO", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u099F\u09C7\u0995\u09A8\u09BF\u0995\u09CD\u09AF\u09BE\u09B2 \u098F\u09B8\u0987\u0993" },
+    status: "active",
+    viewId: "robots_validator",
+    name: { en: "Robots.txt Validator", bn: "Robots.txt \u09AD\u09CD\u09AF\u09BE\u09B2\u09BF\u09A1\u09C7\u099F\u09B0" },
+    shortDescription: {
+      en: "Validate robots.txt directives, detect conflicting Allow/Disallow rules, and download clean files.",
+      bn: "robots.txt \u09A8\u09BF\u09B0\u09CD\u09A6\u09C7\u09B6\u09BF\u0995\u09BE \u09AF\u09BE\u099A\u09BE\u0987 \u0995\u09B0\u09C1\u09A8, Allow/Disallow \u09A6\u09CD\u09AC\u09A8\u09CD\u09A6\u09CD\u09AC \u09B6\u09A8\u09BE\u0995\u09CD\u09A4 \u0995\u09B0\u09C1\u09A8 \u098F\u09AC\u0982 \u09B8\u0982\u09B6\u09CB\u09A7\u09BF\u09A4 \u09AB\u09BE\u0987\u09B2 \u09A1\u09BE\u0989\u09A8\u09B2\u09CB\u09A1 \u0995\u09B0\u09C1\u09A8\u0964"
+    },
+    detailedScope: {
+      en: "Supports pasting or SSRF-safe server-side URL fetching with clear syntax diagnostics and editable export.",
+      bn: "\u09AA\u09C7\u09B8\u09CD\u099F \u09AC\u09BE SSRF-\u09B8\u09C1\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 URL \u09AB\u09C7\u099A, \u09B8\u09BF\u09A8\u099F\u09CD\u09AF\u09BE\u0995\u09CD\u09B8 \u09A1\u09BE\u09AF\u09BC\u09BE\u0997\u09A8\u09B8\u09CD\u099F\u09BF\u0995 \u0993 \u09A1\u09BE\u0989\u09A8\u09B2\u09CB\u09A1 \u09B8\u09C1\u09AC\u09BF\u09A7\u09BE\u0964"
+    },
+    iconKey: "shield",
+    requiredPermission: "tools:web_dev",
+    minimumRole: "team_member",
+    keywords: ["robots", "crawler", "seo", "disallow", "allow", "sitemap", "\u09B0\u09CB\u09AC\u099F\u09B8"],
+    deliverables: [
+      { en: "Directive & conflict validation report", bn: "\u09A8\u09BF\u09B0\u09CD\u09A6\u09C7\u09B6\u09BF\u0995\u09BE \u0993 \u09A6\u09CD\u09AC\u09A8\u09CD\u09A6\u09CD\u09AC \u09AF\u09BE\u099A\u09BE\u0987 \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F" },
+      { en: "Corrected robots.txt download", bn: "\u09B8\u0982\u09B6\u09CB\u09A7\u09BF\u09A4 robots.txt \u09A1\u09BE\u0989\u09A8\u09B2\u09CB\u09A1" }
+    ]
+  },
+  {
+    id: "sitemap-validator",
+    slug: "sitemap-validator",
+    category: "web_dev",
+    phase: 2,
+    phaseWeekLabel: { en: "Phase 2 \xB7 Technical SEO", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u099F\u09C7\u0995\u09A8\u09BF\u0995\u09CD\u09AF\u09BE\u09B2 \u098F\u09B8\u0987\u0993" },
+    status: "active",
+    viewId: "sitemap_validator",
+    name: { en: "Sitemap Validator", bn: "\u09B8\u09BE\u0987\u099F\u09AE\u09CD\u09AF\u09BE\u09AA \u09AD\u09CD\u09AF\u09BE\u09B2\u09BF\u09A1\u09C7\u099F\u09B0" },
+    shortDescription: {
+      en: "Inspect XML sitemaps and sitemap indexes for namespace, duplicates, malformed URLs, dates, and priority errors.",
+      bn: "XML \u09B8\u09BE\u0987\u099F\u09AE\u09CD\u09AF\u09BE\u09AA \u0993 \u0987\u09A8\u09A1\u09C7\u0995\u09CD\u09B8 \u09AB\u09BE\u0987\u09B2\u09C7\u09B0 \u09A8\u09C7\u09AE\u09B8\u09CD\u09AA\u09C7\u09B8, \u09A1\u09C1\u09AA\u09CD\u09B2\u09BF\u0995\u09C7\u099F URL, \u09A4\u09BE\u09B0\u09BF\u0996 \u0993 \u09AA\u09CD\u09B0\u09BE\u0987\u0993\u09B0\u09BF\u099F\u09BF \u09AF\u09BE\u099A\u09BE\u0987 \u0995\u09B0\u09C1\u09A8\u0964"
+    },
+    detailedScope: {
+      en: "Accepts pasted XML, uploaded .xml files, or SSRF-safe URL fetching with exportable error and warning reports.",
+      bn: "\u09AA\u09C7\u09B8\u09CD\u099F, \u09AB\u09BE\u0987\u09B2 \u0986\u09AA\u09B2\u09CB\u09A1 \u09AC\u09BE \u09A8\u09BF\u09B0\u09BE\u09AA\u09A6 URL \u09AB\u09C7\u099A\u09B8\u09B9 \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F\u09AF\u09CB\u0997\u09CD\u09AF \u09A4\u09CD\u09B0\u09C1\u099F\u09BF \u0993 \u09B8\u09A4\u09B0\u09CD\u0995\u09A4\u09BE \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F\u0964"
+    },
+    iconKey: "map",
+    requiredPermission: "tools:web_dev",
+    minimumRole: "team_member",
+    keywords: ["sitemap", "xml", "seo", "lastmod", "priority", "index", "\u09B8\u09BE\u0987\u099F\u09AE\u09CD\u09AF\u09BE\u09AA"],
+    deliverables: [
+      { en: "XML structure & duplicate URL checks", bn: "XML \u0995\u09BE\u09A0\u09BE\u09AE\u09CB \u0993 \u09A1\u09C1\u09AA\u09CD\u09B2\u09BF\u0995\u09C7\u099F URL \u09AA\u09B0\u09C0\u0995\u09CD\u09B7\u09BE" },
+      { en: "CSV, JSON, TXT & PDF report export", bn: "CSV, JSON, TXT \u0993 PDF \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
+    ]
+  },
+  {
+    id: "schema-json-ld-generator",
+    slug: "schema-json-ld-generator",
+    category: "web_dev",
+    phase: 2,
+    phaseWeekLabel: { en: "Phase 2 \xB7 Structured Data", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B8\u09CD\u099F\u09CD\u09B0\u09BE\u0995\u099A\u09BE\u09B0\u09CD\u09A1 \u09A1\u09C7\u099F\u09BE" },
+    status: "active",
+    viewId: "schema_generator",
+    name: { en: "Schema JSON-LD Generator", bn: "\u09B8\u09CD\u0995\u09BF\u09AE\u09BE JSON-LD \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u099F\u09B0" },
+    shortDescription: {
+      en: "Generate validated JSON-LD structured data for 14 Schema.org types without fabricating business details.",
+      bn: "\u0995\u09BE\u09B2\u09CD\u09AA\u09A8\u09BF\u0995 \u09A4\u09A5\u09CD\u09AF \u099B\u09BE\u09A1\u09BC\u09BE\u0987 \u09E7\u09EA\u099F\u09BF Schema.org \u099F\u09BE\u0987\u09AA\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09AC\u09C8\u09A7 JSON-LD \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C1\u09A8\u0964"
+    },
+    detailedScope: {
+      en: "Dynamic forms for Organization, LocalBusiness, Person, WebSite, WebPage, Article, BlogPosting, Product, Service, Event, Course, FAQPage, BreadcrumbList, and JobPosting.",
+      bn: "\u09E7\u09EA\u099F\u09BF \u09B8\u09CD\u0995\u09BF\u09AE\u09BE \u099F\u09BE\u0987\u09AA\u09C7\u09B0 \u09A1\u09BE\u0987\u09A8\u09BE\u09AE\u09BF\u0995 \u09AB\u09B0\u09CD\u09AE, \u09B2\u09BE\u0987\u09AD \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989, \u09AD\u09CD\u09AF\u09BE\u09B2\u09BF\u09A1\u09C7\u09B6\u09A8 \u0993 Google Rich Results \u09A8\u09BF\u09B0\u09CD\u09A6\u09C7\u09B6\u09BF\u0995\u09BE\u0964"
+    },
+    iconKey: "braces",
+    requiredPermission: "tools:web_dev",
+    minimumRole: "team_member",
+    keywords: ["schema", "json-ld", "structured data", "rich results", "seo", "faq", "\u09B8\u09CD\u0995\u09BF\u09AE\u09BE"],
+    deliverables: [
+      { en: "14 Schema.org dynamic generators", bn: "\u09E7\u09EA\u099F\u09BF Schema.org \u09A1\u09BE\u0987\u09A8\u09BE\u09AE\u09BF\u0995 \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u099F\u09B0" },
+      { en: "Syntax check & Rich Results guidance", bn: "\u09B8\u09BF\u09A8\u099F\u09CD\u09AF\u09BE\u0995\u09CD\u09B8 \u09AF\u09BE\u099A\u09BE\u0987 \u0993 \u0997\u09BE\u0987\u09A1\u09C7\u09A8\u09CD\u09B8" }
+    ]
+  },
+  {
+    id: "css-grid-generator",
+    slug: "css-grid-generator",
+    category: "web_dev",
+    phase: 2,
+    phaseWeekLabel: { en: "Phase 2 \xB7 Layout Lab", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B2\u09C7\u0986\u0989\u099F \u09B2\u09CD\u09AF\u09BE\u09AC" },
+    status: "active",
+    viewId: "css_grid_gen",
+    name: { en: "CSS Grid Generator", bn: "CSS \u0997\u09CD\u09B0\u09BF\u09A1 \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u099F\u09B0" },
+    shortDescription: {
+      en: "Interactive CSS Grid builder with responsive breakpoints, presets, visual preview, and HTML/CSS export.",
+      bn: "\u09B0\u09C7\u09B8\u09AA\u09A8\u09CD\u09B8\u09BF\u09AD \u09AC\u09CD\u09B0\u09C7\u0995\u09AA\u09AF\u09BC\u09C7\u09A8\u09CD\u099F, \u09AA\u09CD\u09B0\u09BF\u09B8\u09C7\u099F \u0993 HTML/CSS \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F\u09B8\u09B9 \u0987\u09A8\u09CD\u099F\u09BE\u09B0\u0985\u09CD\u09AF\u09BE\u0995\u09CD\u099F\u09BF\u09AD CSS \u0997\u09CD\u09B0\u09BF\u09A1 \u09AC\u09BF\u09B2\u09CD\u09A1\u09BE\u09B0\u0964"
+    },
+    detailedScope: {
+      en: "Configure columns, rows, template sizing, gap, alignment, and tablet/mobile column overrides.",
+      bn: "\u0995\u09B2\u09BE\u09AE, \u09B0\u09CB, \u0997\u09CD\u09AF\u09BE\u09AA, \u0985\u09CD\u09AF\u09BE\u09B2\u09BE\u0987\u09A8\u09AE\u09C7\u09A8\u09CD\u099F \u098F\u09AC\u0982 \u099F\u09CD\u09AF\u09BE\u09AC\u09B2\u09C7\u099F/\u09AE\u09CB\u09AC\u09BE\u0987\u09B2 \u0995\u09B2\u09BE\u09AE \u09A8\u09BF\u09AF\u09BC\u09A8\u09CD\u09A4\u09CD\u09B0\u09A3\u0964"
+    },
+    iconKey: "layout",
+    requiredPermission: "tools:web_dev",
+    minimumRole: "team_member",
+    keywords: ["css", "grid", "layout", "responsive", "columns", "rows", "\u0997\u09CD\u09B0\u09BF\u09A1"],
+    deliverables: [
+      { en: "Live visual grid preview & presets", bn: "\u09B2\u09BE\u0987\u09AD \u0997\u09CD\u09B0\u09BF\u09A1 \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989 \u0993 \u09AA\u09CD\u09B0\u09BF\u09B8\u09C7\u099F" },
+      { en: "Copy & download HTML/CSS output", bn: "HTML/CSS \u0995\u09AA\u09BF \u0993 \u09A1\u09BE\u0989\u09A8\u09B2\u09CB\u09A1" }
+    ]
+  },
+  {
+    id: "flexbox-generator",
+    slug: "flexbox-generator",
+    category: "web_dev",
+    phase: 2,
+    phaseWeekLabel: { en: "Phase 2 \xB7 Layout Lab", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B2\u09C7\u0986\u0989\u099F \u09B2\u09CD\u09AF\u09BE\u09AC" },
+    status: "active",
+    viewId: "flexbox_gen",
+    name: { en: "Flexbox Generator", bn: "\u09AB\u09CD\u09B2\u09C7\u0995\u09CD\u09B8\u09AC\u0995\u09CD\u09B8 \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u099F\u09B0" },
+    shortDescription: {
+      en: "Visual Flexbox editor for direction, wrap, alignment, gap, and per-item flex-grow/shrink/basis controls.",
+      bn: "\u09A1\u09BE\u0987\u09B0\u09C7\u0995\u09B6\u09A8, \u09B0\u200D\u09CD\u09AF\u09BE\u09AA, \u0985\u09CD\u09AF\u09BE\u09B2\u09BE\u0987\u09A8\u09AE\u09C7\u09A8\u09CD\u099F, \u0997\u09CD\u09AF\u09BE\u09AA \u098F\u09AC\u0982 \u0986\u0987\u099F\u09C7\u09AE-\u09AD\u09BF\u09A4\u09CD\u09A4\u09BF\u0995 grow/shrink/basis \u09B8\u09B9 \u09AB\u09CD\u09B2\u09C7\u0995\u09CD\u09B8\u09AC\u0995\u09CD\u09B8 \u098F\u09A1\u09BF\u099F\u09B0\u0964"
+    },
+    detailedScope: {
+      en: "Includes common layout presets, live interactive preview, and downloadable HTML/CSS snippets.",
+      bn: "\u09AA\u09CD\u09B0\u09BF\u09B8\u09C7\u099F, \u09B2\u09BE\u0987\u09AD \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989 \u098F\u09AC\u0982 \u09A1\u09BE\u0989\u09A8\u09B2\u09CB\u09A1\u09AF\u09CB\u0997\u09CD\u09AF HTML/CSS \u0986\u0989\u099F\u09AA\u09C1\u099F\u0964"
+    },
+    iconKey: "columns",
+    requiredPermission: "tools:web_dev",
+    minimumRole: "team_member",
+    keywords: ["css", "flexbox", "flex", "layout", "alignment", "justify", "\u09AB\u09CD\u09B2\u09C7\u0995\u09CD\u09B8"],
+    deliverables: [
+      { en: "Container & per-item flex controls", bn: "\u0995\u09A8\u09CD\u099F\u09C7\u0987\u09A8\u09BE\u09B0 \u0993 \u0986\u0987\u099F\u09C7\u09AE \u09AB\u09CD\u09B2\u09C7\u0995\u09CD\u09B8 \u09A8\u09BF\u09AF\u09BC\u09A8\u09CD\u09A4\u09CD\u09B0\u09A3" },
+      { en: "Presets & HTML/CSS export", bn: "\u09AA\u09CD\u09B0\u09BF\u09B8\u09C7\u099F \u0993 HTML/CSS \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
+    ]
+  },
   // Digital Marketing Tools (6)
   {
     id: "utm-campaign-builder",
@@ -323,6 +505,58 @@ var TOOL_REGISTRY = [
       { en: "Shareable calculation summary export", bn: "\u09B6\u09C7\u09AF\u09BC\u09BE\u09B0-\u0989\u09AA\u09AF\u09CB\u0997\u09C0 \u09B9\u09BF\u09B8\u09BE\u09AC\u09C7\u09B0 \u09B8\u09BE\u09B0\u09B8\u0982\u0995\u09CD\u09B7\u09C7\u09AA" }
     ]
   },
+  {
+    id: "facebook-page-audit",
+    slug: "facebook-page-audit",
+    category: "marketing",
+    phase: 2,
+    phaseWeekLabel: { en: "Phase 2 \xB7 Social Marketing", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u09B8\u09CB\u09B6\u09CD\u09AF\u09BE\u09B2 \u09AE\u09BE\u09B0\u09CD\u0995\u09C7\u099F\u09BF\u0982" },
+    status: "active",
+    viewId: "fb_page_audit",
+    name: { en: "Facebook Page Audit Tool", bn: "\u09AB\u09C7\u09B8\u09AC\u09C1\u0995 \u09AA\u09C7\u099C \u0985\u09A1\u09BF\u099F \u099F\u09C1\u09B2" },
+    shortDescription: {
+      en: "Transparent Facebook Page checklist and weighted scoring in honest manual mode (no scraping or fabricated metrics).",
+      bn: "\u09B8\u09CD\u0995\u09CD\u09B0\u09CD\u09AF\u09BE\u09AA\u09BF\u0982 \u09AC\u09BE \u0995\u09BE\u09B2\u09CD\u09AA\u09A8\u09BF\u0995 \u09B8\u0982\u0996\u09CD\u09AF\u09BE \u099B\u09BE\u09A1\u09BC\u09BE \u09B8\u09CD\u09AC\u099A\u09CD\u099B \u09B8\u09CD\u0995\u09CB\u09B0\u09BF\u0982\u09B8\u09B9 \u09AB\u09C7\u09B8\u09AC\u09C1\u0995 \u09AA\u09C7\u099C \u0985\u09A1\u09BF\u099F \u0993 \u09B8\u09C1\u09AA\u09BE\u09B0\u09BF\u09B6 \u099F\u09C1\u09B2\u0964"
+    },
+    detailedScope: {
+      en: "Checks official Meta Graph API server status; runs manual profile, cover, username, about, CTA, contact, content, and engagement readiness audit with exportable reports.",
+      bn: "\u0985\u09AB\u09BF\u09B6\u09BF\u09AF\u09BC\u09BE\u09B2 Meta Graph API \u09B8\u09CD\u099F\u09CD\u09AF\u09BE\u099F\u09BE\u09B8 \u09AF\u09BE\u099A\u09BE\u0987 \u0995\u09B0\u09C7 \u09AE\u09CD\u09AF\u09BE\u09A8\u09C1\u09AF\u09BC\u09BE\u09B2 \u0985\u09A1\u09BF\u099F \u0993 \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F\u09AF\u09CB\u0997\u09CD\u09AF \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C7\u0964"
+    },
+    iconKey: "facebook",
+    requiredPermission: "tools:marketing",
+    minimumRole: "team_member",
+    keywords: ["facebook", "meta", "page", "audit", "social", "marketing", "\u09AB\u09C7\u09B8\u09AC\u09C1\u0995", "\u0985\u09A1\u09BF\u099F"],
+    deliverables: [
+      { en: "Weighted branding, CTA & content audit", bn: "\u09AC\u09CD\u09B0\u09CD\u09AF\u09BE\u09A8\u09CD\u09A1\u09BF\u0982, CTA \u0993 \u0995\u09A8\u099F\u09C7\u09A8\u09CD\u099F \u0985\u09A1\u09BF\u099F" },
+      { en: "PDF, CSV, JSON & TXT report export", bn: "PDF, CSV, JSON \u0993 TXT \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
+    ]
+  },
+  {
+    id: "landing-page-cro",
+    slug: "landing-page-cro-checklist",
+    category: "marketing",
+    phase: 2,
+    phaseWeekLabel: { en: "Phase 2 \xB7 Conversion QA", bn: "\u09A7\u09BE\u09AA \u09E8 \xB7 \u0995\u09A8\u09AD\u09BE\u09B0\u09CD\u09B8\u09A8 QA" },
+    status: "active",
+    viewId: "landing_cro",
+    name: { en: "Landing Page CRO Checklist", bn: "\u09B2\u09CD\u09AF\u09BE\u09A8\u09CD\u09A1\u09BF\u0982 \u09AA\u09C7\u099C CRO \u099A\u09C7\u0995\u09B2\u09BF\u09B8\u09CD\u099F" },
+    shortDescription: {
+      en: "13-category conversion audit with pass/fail/N/A states, weighted scoring, saved audits, and PDF/JSON exports.",
+      bn: "\u09E7\u09E9\u099F\u09BF \u09AC\u09BF\u09AD\u09BE\u0997, \u0993\u09AF\u09BC\u09C7\u099F\u09C7\u09A1 \u09B8\u09CD\u0995\u09CB\u09B0\u09BF\u0982, \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0993 PDF/JSON \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F\u09B8\u09B9 \u09B2\u09CD\u09AF\u09BE\u09A8\u09CD\u09A1\u09BF\u0982 \u09AA\u09C7\u099C CRO \u0985\u09A1\u09BF\u099F\u0964"
+    },
+    detailedScope: {
+      en: "Covers headline, CTA, speed, mobile, trust, testimonials, forms, hierarchy, design, navigation, social proof, SEO basics, and accessibility.",
+      bn: "\u09B6\u09BF\u09B0\u09CB\u09A8\u09BE\u09AE, CTA, \u09B8\u09CD\u09AA\u09BF\u09A1, \u09AE\u09CB\u09AC\u09BE\u0987\u09B2, \u099F\u09CD\u09B0\u09BE\u09B8\u09CD\u099F, \u09B0\u09BF\u09AD\u09BF\u0989, \u09AB\u09B0\u09CD\u09AE, \u09B9\u09BE\u09AF\u09BC\u09BE\u09B0\u09BE\u09B0\u09CD\u0995\u09BF, \u09A1\u09BF\u099C\u09BE\u0987\u09A8, \u09A8\u09C7\u09AD\u09BF\u0997\u09C7\u09B6\u09A8, \u09B8\u09CB\u09B6\u09CD\u09AF\u09BE\u09B2 \u09AA\u09CD\u09B0\u09C1\u09AB, \u098F\u09B8\u0987\u0993 \u0993 \u0985\u09CD\u09AF\u09BE\u0995\u09CD\u09B8\u09C7\u09B8\u09BF\u09AC\u09BF\u09B2\u09BF\u099F\u09BF\u0964"
+    },
+    iconKey: "checkSquare",
+    requiredPermission: "tools:marketing",
+    minimumRole: "team_member",
+    keywords: ["cro", "landing page", "conversion", "audit", "checklist", "ux", "\u09B2\u09CD\u09AF\u09BE\u09A8\u09CD\u09A1\u09BF\u0982"],
+    deliverables: [
+      { en: "13-category weighted CRO scorer", bn: "\u09E7\u09E9-\u09AC\u09BF\u09AD\u09BE\u0997\u09C7\u09B0 \u0993\u09AF\u09BC\u09C7\u099F\u09C7\u09A1 CRO \u09B8\u09CD\u0995\u09CB\u09B0\u09BE\u09B0" },
+      { en: "Saved audits & PDF/JSON export", bn: "\u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 \u0985\u09A1\u09BF\u099F \u0993 PDF/JSON \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
+    ]
+  },
   // Basic Computer & Training Tools (5)
   {
     id: "shortcut-reference",
@@ -452,6 +686,188 @@ var TOOL_REGISTRY = [
     deliverables: [
       { en: "Question bank schema with role gating", bn: "\u09B0\u09CB\u09B2-\u09AD\u09BF\u09A4\u09CD\u09A4\u09BF\u0995 \u09AA\u09CD\u09B0\u09B6\u09CD\u09A8\u09AC\u09CD\u09AF\u09BE\u0982\u0995 \u09B8\u09CD\u0995\u09BF\u09AE\u09BE" },
       { en: "Scoring rubric template export", bn: "\u09B8\u09CD\u0995\u09CB\u09B0\u09BF\u0982 \u09B0\u09C1\u09AC\u09CD\u09B0\u09BF\u0995 \u099F\u09C7\u09AE\u09AA\u09CD\u09B2\u09C7\u099F \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
+    ]
+  },
+  {
+    id: "attendance-tracker",
+    slug: "attendance-tracker",
+    category: "training",
+    phase: 3,
+    phaseWeekLabel: { en: "Phase 3 \xB7 Training Ops", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u099F\u09CD\u09B0\u09C7\u09A8\u09BF\u0982 \u0985\u09AA\u09B8" },
+    status: "active",
+    viewId: "attendance_tracker",
+    name: { en: "Attendance Tracker", bn: "\u0989\u09AA\u09B8\u09CD\u09A5\u09BF\u09A4\u09BF \u099F\u09CD\u09B0\u09CD\u09AF\u09BE\u0995\u09BE\u09B0" },
+    shortDescription: {
+      en: "Manage daily batch attendance (present, absent, late, excused) with duplicate protection, monthly %, and CSV/PDF exports.",
+      bn: "\u09A1\u09C1\u09AA\u09CD\u09B2\u09BF\u0995\u09C7\u099F \u09B8\u09C1\u09B0\u0995\u09CD\u09B7\u09BE, \u09AE\u09BE\u09B8\u09BF\u0995 \u09B6\u09A4\u09BE\u0982\u09B6 \u0993 CSV/PDF \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F\u09B8\u09B9 \u09A6\u09C8\u09A8\u09BF\u0995 \u09AC\u09CD\u09AF\u09BE\u099A \u0989\u09AA\u09B8\u09CD\u09A5\u09BF\u09A4\u09BF \u09AA\u09B0\u09BF\u099A\u09BE\u09B2\u09A8\u09BE\u0964"
+    },
+    detailedScope: {
+      en: "Workspace-scoped via Proposal 007 (training_attendance) with composite foreign keys and unique student/session date constraints.",
+      bn: "Proposal 007-\u098F\u09B0 \u09AE\u09BE\u09A7\u09CD\u09AF\u09AE\u09C7 \u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995\u09B8\u09CD\u09AA\u09C7\u09B8-\u09AD\u09BF\u09A4\u09CD\u09A4\u09BF\u0995 \u0989\u09AA\u09B8\u09CD\u09A5\u09BF\u09A4\u09BF \u09B8\u0982\u09B0\u0995\u09CD\u09B7\u09A3 \u0993 \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F\u0964"
+    },
+    iconKey: "calendarCheck",
+    requiredPermission: "tools:training",
+    minimumRole: "student_viewer",
+    keywords: ["attendance", "present", "absent", "late", "batch", "student", "\u0989\u09AA\u09B8\u09CD\u09A5\u09BF\u09A4\u09BF"],
+    deliverables: [
+      { en: "Duplicate-safe daily attendance sheet", bn: "\u09A1\u09C1\u09AA\u09CD\u09B2\u09BF\u0995\u09C7\u099F-\u09A8\u09BF\u09B0\u09BE\u09AA\u09A6 \u09A6\u09C8\u09A8\u09BF\u0995 \u0989\u09AA\u09B8\u09CD\u09A5\u09BF\u09A4\u09BF" },
+      { en: "Monthly % summary & CSV/PDF export", bn: "\u09AE\u09BE\u09B8\u09BF\u0995 \u09B6\u09A4\u09BE\u0982\u09B6 \u0993 CSV/PDF \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
+    ]
+  },
+  {
+    id: "homework-submission-tracker",
+    slug: "homework-submission-tracker",
+    category: "training",
+    phase: 3,
+    phaseWeekLabel: { en: "Phase 3 \xB7 Training Ops", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u099F\u09CD\u09B0\u09C7\u09A8\u09BF\u0982 \u0985\u09AA\u09B8" },
+    status: "active",
+    viewId: "homework_tracker",
+    name: { en: "Homework Submission Tracker", bn: "\u09B9\u09CB\u09AE\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995 \u09B8\u09BE\u09AC\u09AE\u09BF\u09B6\u09A8 \u099F\u09CD\u09B0\u09CD\u09AF\u09BE\u0995\u09BE\u09B0" },
+    shortDescription: {
+      en: "Assign batch homework, accept student submissions with late tracking, and review marks and feedback securely.",
+      bn: "\u09AC\u09CD\u09AF\u09BE\u099A\u09C7 \u09B9\u09CB\u09AE\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995 \u0985\u09CD\u09AF\u09BE\u09B8\u09BE\u0987\u09A8, \u09A6\u09C7\u09B0\u09BF \u09B6\u09A8\u09BE\u0995\u09CD\u09A4\u0995\u09B0\u09A3\u09B8\u09B9 \u09B8\u09BE\u09AC\u09AE\u09BF\u09B6\u09A8 \u098F\u09AC\u0982 \u09A8\u09AE\u09CD\u09AC\u09B0 \u0993 \u09AB\u09BF\u09A1\u09AC\u09CD\u09AF\u09BE\u0995 \u09AA\u09CD\u09B0\u09A6\u09BE\u09A8\u0964"
+    },
+    detailedScope: {
+      en: "Backed by Proposal 007 (training_homework & training_homework_submissions) with strict student-own vs trainer RLS policies.",
+      bn: "Proposal 007-\u09AD\u09BF\u09A4\u09CD\u09A4\u09BF\u0995 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u0993 \u09AA\u09CD\u09B0\u09B6\u09BF\u0995\u09CD\u09B7\u0995\u09C7\u09B0 \u099C\u09A8\u09CD\u09AF \u09B8\u09C1\u09B0\u0995\u09CD\u09B7\u09BF\u09A4 \u09B9\u09CB\u09AE\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995 \u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995\u09AB\u09CD\u09B2\u09CB\u0964"
+    },
+    iconKey: "clipboardList",
+    requiredPermission: "tools:training",
+    minimumRole: "student_viewer",
+    keywords: ["homework", "assignment", "submission", "marks", "feedback", "\u09B9\u09CB\u09AE\u0993\u09AF\u09BC\u09BE\u09B0\u09CD\u0995"],
+    deliverables: [
+      { en: "Assignments, deadlines & late tracking", bn: "\u0985\u09CD\u09AF\u09BE\u09B8\u09BE\u0987\u09A8\u09AE\u09C7\u09A8\u09CD\u099F, \u09A1\u09C7\u09A1\u09B2\u09BE\u0987\u09A8 \u0993 \u09B2\u09C7\u099F \u099F\u09CD\u09B0\u09CD\u09AF\u09BE\u0995\u09BF\u0982" },
+      { en: "Trainer grading & batch progress report", bn: "\u09AE\u09C2\u09B2\u09CD\u09AF\u09BE\u09AF\u09BC\u09A8 \u0993 \u09AC\u09CD\u09AF\u09BE\u099A \u0985\u0997\u09CD\u09B0\u0997\u09A4\u09BF \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F" }
+    ]
+  },
+  {
+    id: "certificate-generator",
+    slug: "certificate-generator",
+    category: "training",
+    phase: 3,
+    phaseWeekLabel: { en: "Phase 3 \xB7 Credentials", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u09B8\u09A8\u09A6\u09AA\u09A4\u09CD\u09B0" },
+    status: "active",
+    viewId: "certificate_generator",
+    name: { en: "Certificate Generator", bn: "\u09B8\u09BE\u09B0\u09CD\u099F\u09BF\u09AB\u09BF\u0995\u09C7\u099F \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u099F\u09B0" },
+    shortDescription: {
+      en: "Design printable completion certificates with logo/signature upload, unique IDs, issue history, and verification lookup.",
+      bn: "\u09B2\u09CB\u0997\u09CB/\u09B8\u09CD\u09AC\u09BE\u0995\u09CD\u09B7\u09B0 \u0986\u09AA\u09B2\u09CB\u09A1, \u0987\u0989\u09A8\u09BF\u0995 \u0986\u0987\u09A1\u09BF \u0993 \u09AF\u09BE\u099A\u09BE\u0987\u0995\u09B0\u09A3\u09B8\u09B9 \u09AA\u09CD\u09B0\u09BF\u09A8\u09CD\u099F-\u0989\u09AA\u09AF\u09CB\u0997\u09C0 \u09B8\u09BE\u09B0\u09CD\u099F\u09BF\u09AB\u09BF\u0995\u09C7\u099F \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C1\u09A8\u0964"
+    },
+    detailedScope: {
+      en: "Includes multiple templates, browser-print Bangla support, PDF export, and Proposal 007 verify_certificate_by_code(text) RPC.",
+      bn: "\u098F\u0995\u09BE\u09A7\u09BF\u0995 \u099F\u09C7\u09AE\u09AA\u09CD\u09B2\u09C7\u099F, \u09AC\u09BE\u0982\u09B2\u09BE \u09AA\u09CD\u09B0\u09BF\u09A8\u09CD\u099F/PDF \u09B8\u09BE\u09AA\u09CB\u09B0\u09CD\u099F \u0993 \u0987\u0989\u09A8\u09BF\u0995 \u0995\u09CB\u09A1 \u09AF\u09BE\u099A\u09BE\u0987\u0995\u09B0\u09A3\u0964"
+    },
+    iconKey: "award",
+    requiredPermission: "courses:manage",
+    minimumRole: "admin_trainer",
+    keywords: ["certificate", "verify", "pdf", "credential", "completion", "\u09B8\u09BE\u09B0\u09CD\u099F\u09BF\u09AB\u09BF\u0995\u09C7\u099F"],
+    deliverables: [
+      { en: "Multi-template printable certificates", bn: "\u09AC\u09B9\u09C1-\u099F\u09C7\u09AE\u09AA\u09CD\u09B2\u09C7\u099F \u09B8\u09BE\u09B0\u09CD\u099F\u09BF\u09AB\u09BF\u0995\u09C7\u099F \u09AA\u09CD\u09B0\u09BF\u09AD\u09BF\u0989 \u0993 \u09AA\u09CD\u09B0\u09BF\u09A8\u09CD\u099F" },
+      { en: "Unique ID verification lookup", bn: "\u0987\u0989\u09A8\u09BF\u0995 \u0986\u0987\u09A1\u09BF \u09AF\u09BE\u099A\u09BE\u0987\u0995\u09B0\u09A3" }
+    ]
+  },
+  {
+    id: "admit-card-generator",
+    slug: "admit-card-generator",
+    category: "training",
+    phase: 3,
+    phaseWeekLabel: { en: "Phase 3 \xB7 Examinations", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u09AA\u09B0\u09C0\u0995\u09CD\u09B7\u09BE" },
+    status: "active",
+    viewId: "admit_card_generator",
+    name: { en: "Admit Card Generator", bn: "\u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u099F \u0995\u09BE\u09B0\u09CD\u09A1 \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u099F\u09B0" },
+    shortDescription: {
+      en: "Create exams and printable single or bulk admit cards with roll/reg numbers, photo upload, center details, and unique IDs.",
+      bn: "\u09B0\u09CB\u09B2/\u09B0\u09C7\u099C\u09BF\u09B8\u09CD\u099F\u09CD\u09B0\u09C7\u09B6\u09A8 \u09A8\u09AE\u09CD\u09AC\u09B0, \u099B\u09AC\u09BF, \u0995\u09C7\u09A8\u09CD\u09A6\u09CD\u09B0 \u0993 \u0987\u0989\u09A8\u09BF\u0995 \u0986\u0987\u09A1\u09BF\u09B8\u09B9 \u098F\u0995\u0995 \u0993 \u09AC\u09BE\u09B2\u09CD\u0995 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u099F \u0995\u09BE\u09B0\u09CD\u09A1 \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C1\u09A8\u0964"
+    },
+    detailedScope: {
+      en: "Backed by Proposal 007 (training_exams & training_admit_cards) with clean print-to-PDF and jsPDF exports.",
+      bn: "Proposal 007-\u09AD\u09BF\u09A4\u09CD\u09A4\u09BF\u0995 \u09AA\u09B0\u09C0\u0995\u09CD\u09B7\u09BE \u0993 \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u099F \u0995\u09BE\u09B0\u09CD\u09A1 \u09AC\u09CD\u09AF\u09AC\u09B8\u09CD\u09A5\u09BE\u09AA\u09A8\u09BE\u0964"
+    },
+    iconKey: "idCard",
+    requiredPermission: "courses:manage",
+    minimumRole: "admin_trainer",
+    keywords: ["admit card", "exam", "roll", "registration", "bulk", "\u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u099F"],
+    deliverables: [
+      { en: "Single & bulk printable admit cards", bn: "\u098F\u0995\u0995 \u0993 \u09AC\u09BE\u09B2\u09CD\u0995 \u09AA\u09CD\u09B0\u09BF\u09A8\u09CD\u099F-\u09B0\u09C7\u09A1\u09BF \u0985\u09CD\u09AF\u09BE\u09A1\u09AE\u09BF\u099F \u0995\u09BE\u09B0\u09CD\u09A1" },
+      { en: "Unique admit code & PDF export", bn: "\u0987\u0989\u09A8\u09BF\u0995 \u0995\u09CB\u09A1 \u0993 PDF \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
+    ]
+  },
+  {
+    id: "marksheet-generator",
+    slug: "marksheet-generator",
+    category: "training",
+    phase: 3,
+    phaseWeekLabel: { en: "Phase 3 \xB7 Examinations", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u09AA\u09B0\u09C0\u0995\u09CD\u09B7\u09BE" },
+    status: "active",
+    viewId: "marksheet_generator",
+    name: { en: "Marksheet Generator", bn: "\u09AE\u09BE\u09B0\u09CD\u0995\u09B6\u09BF\u099F \u099C\u09C7\u09A8\u09BE\u09B0\u09C7\u099F\u09B0" },
+    shortDescription: {
+      en: "Compute totals, percentages, configurable grades, pass/fail, optional ranking, and handle absent/incomplete marks cleanly.",
+      bn: "\u0995\u09A8\u09AB\u09BF\u0997\u09BE\u09B0\u09AF\u09CB\u0997\u09CD\u09AF \u0997\u09CD\u09B0\u09C7\u09A1, \u09AA\u09BE\u09B8/\u09AB\u09C7\u09B2, \u0990\u099A\u09CD\u099B\u09BF\u0995 \u09B0\u200D\u09CD\u09AF\u09BE\u0982\u0995\u09BF\u0982 \u0993 \u0985\u09A8\u09C1\u09AA\u09B8\u09CD\u09A5\u09BF\u09A4/\u0985\u09B8\u09AE\u09CD\u09AA\u09C2\u09B0\u09CD\u09A3 \u09A8\u09AE\u09CD\u09AC\u09B0\u09B8\u09B9 \u09AE\u09BE\u09B0\u09CD\u0995\u09B6\u09BF\u099F \u09A4\u09C8\u09B0\u09BF \u0995\u09B0\u09C1\u09A8\u0964"
+    },
+    detailedScope: {
+      en: "Never fabricates marks; validates 0\u2013max bounds both client-side and in Proposal 007 trigger validate_training_mark_bounds().",
+      bn: "\u09A8\u09BF\u09B0\u09CD\u09AD\u09C1\u09B2 \u09A8\u09AE\u09CD\u09AC\u09B0 \u09AF\u09BE\u099A\u09BE\u0987, \u09AC\u09CD\u09AF\u09BE\u099A \u09B8\u09BE\u09B0\u09BE\u0982\u09B6 \u0993 \u09AA\u09CD\u09B0\u09BF\u09A8\u09CD\u099F-\u0989\u09AA\u09AF\u09CB\u0997\u09C0 \u09AE\u09BE\u09B0\u09CD\u0995\u09B6\u09BF\u099F PDF\u0964"
+    },
+    iconKey: "barChart",
+    requiredPermission: "courses:manage",
+    minimumRole: "admin_trainer",
+    keywords: ["marksheet", "grade", "gpa", "result", "exam", "rank", "\u09AE\u09BE\u09B0\u09CD\u0995\u09B6\u09BF\u099F"],
+    deliverables: [
+      { en: "Configurable grading & pass/fail engine", bn: "\u0995\u09A8\u09AB\u09BF\u0997\u09BE\u09B0\u09AF\u09CB\u0997\u09CD\u09AF \u0997\u09CD\u09B0\u09C7\u09A1\u09BF\u0982 \u0993 \u09AA\u09BE\u09B8/\u09AB\u09C7\u09B2 \u0987\u099E\u09CD\u099C\u09BF\u09A8" },
+      { en: "Printable marksheet & batch summary", bn: "\u09AA\u09CD\u09B0\u09BF\u09A8\u09CD\u099F-\u09B0\u09C7\u09A1\u09BF \u09AE\u09BE\u09B0\u09CD\u0995\u09B6\u09BF\u099F \u0993 \u09AC\u09CD\u09AF\u09BE\u099A \u09B8\u09BE\u09B0\u09BE\u0982\u09B6" }
+    ]
+  },
+  {
+    id: "batch-cohort-manager",
+    slug: "batch-cohort-manager",
+    category: "training",
+    phase: 3,
+    phaseWeekLabel: { en: "Phase 3 \xB7 Training Ops", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u099F\u09CD\u09B0\u09C7\u09A8\u09BF\u0982 \u0985\u09AA\u09B8" },
+    status: "active",
+    viewId: "batch_manager",
+    name: { en: "Batch & Cohort Manager", bn: "\u09AC\u09CD\u09AF\u09BE\u099A \u0993 \u0995\u09CB\u09B9\u09B0\u09CD\u099F \u09AE\u09CD\u09AF\u09BE\u09A8\u09C7\u099C\u09BE\u09B0" },
+    shortDescription: {
+      en: "Create, edit, archive, and track training batches, capacities, trainers, enrolled students, and batch summaries.",
+      bn: "\u099F\u09CD\u09B0\u09C7\u09A8\u09BF\u0982 \u09AC\u09CD\u09AF\u09BE\u099A, \u09A7\u09BE\u09B0\u09A3\u0995\u09CD\u09B7\u09AE\u09A4\u09BE, \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u09A4\u09BE\u09B2\u09BF\u0995\u09BE \u0993 \u0985\u09AC\u09B8\u09CD\u09A5\u09BE (\u09B8\u0995\u09CD\u09B0\u09BF\u09AF\u09BC/\u09B8\u09AE\u09CD\u09AA\u09A8\u09CD\u09A8/\u0986\u09B0\u09CD\u0995\u09BE\u0987\u09AD) \u09AA\u09B0\u09BF\u099A\u09BE\u09B2\u09A8\u09BE \u0995\u09B0\u09C1\u09A8\u0964"
+    },
+    detailedScope: {
+      en: "Central hub backed by Proposal 007 (training_batches & training_students) with CSV/JSON/PDF exports.",
+      bn: "Proposal 007-\u09AD\u09BF\u09A4\u09CD\u09A4\u09BF\u0995 \u0995\u09C7\u09A8\u09CD\u09A6\u09CD\u09B0\u09C0\u09AF\u09BC \u09AC\u09CD\u09AF\u09BE\u099A \u0993 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u09AA\u09B0\u09BF\u099A\u09BE\u09B2\u09A8\u09BE\u0964"
+    },
+    iconKey: "users",
+    requiredPermission: "tools:training",
+    minimumRole: "admin_trainer",
+    keywords: ["batch", "cohort", "students", "enrollment", "capacity", "\u09AC\u09CD\u09AF\u09BE\u099A"],
+    deliverables: [
+      { en: "Batch lifecycle CRUD & student roster", bn: "\u09AC\u09CD\u09AF\u09BE\u099A \u09B2\u09BE\u0987\u09AB\u09B8\u09BE\u0987\u0995\u09C7\u09B2 \u0993 \u09B6\u09BF\u0995\u09CD\u09B7\u09BE\u09B0\u09CD\u09A5\u09C0 \u09A4\u09BE\u09B2\u09BF\u0995\u09BE" },
+      { en: "Search, filter & summary export", bn: "\u09B8\u09BE\u09B0\u09CD\u099A, \u09AB\u09BF\u09B2\u09CD\u099F\u09BE\u09B0 \u0993 \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
+    ]
+  },
+  {
+    id: "industrial-attachment-log",
+    slug: "industrial-attachment-log",
+    category: "training",
+    phase: 3,
+    phaseWeekLabel: { en: "Phase 3 \xB7 Attachment", bn: "\u09A7\u09BE\u09AA \u09E9 \xB7 \u098F\u099F\u09BE\u099A\u09AE\u09C7\u09A8\u09CD\u099F" },
+    status: "active",
+    viewId: "attachment_log",
+    name: { en: "Industrial Attachment Project Log", bn: "\u0987\u09A8\u09CD\u09A1\u09BE\u09B8\u09CD\u099F\u09CD\u09B0\u09BF\u09AF\u09BC\u09BE\u09B2 \u098F\u099F\u09BE\u099A\u09AE\u09C7\u09A8\u09CD\u099F \u09AA\u09CD\u09B0\u099C\u09C7\u0995\u09CD\u099F \u09B2\u0997" },
+    shortDescription: {
+      en: "Track student attachment organizations, supervisors, daily/weekly work logs, skills, challenges, and trainer comments.",
+      bn: "\u09AA\u09CD\u09B0\u09A4\u09BF\u09B7\u09CD\u09A0\u09BE\u09A8, \u09B8\u09C1\u09AA\u09BE\u09B0\u09AD\u09BE\u0987\u099C\u09BE\u09B0, \u09A6\u09C8\u09A8\u09BF\u0995/\u09B8\u09BE\u09AA\u09CD\u09A4\u09BE\u09B9\u09BF\u0995 \u0995\u09BE\u099C\u09C7\u09B0 \u09B2\u0997, \u09A6\u0995\u09CD\u09B7\u09A4\u09BE, \u099A\u09CD\u09AF\u09BE\u09B2\u09C7\u099E\u09CD\u099C \u0993 \u09AE\u09A8\u09CD\u09A4\u09AC\u09CD\u09AF \u099F\u09CD\u09B0\u09CD\u09AF\u09BE\u0995 \u0995\u09B0\u09C1\u09A8\u0964"
+    },
+    detailedScope: {
+      en: "Backed by Proposal 007 (training_attachment_projects) with trigger-protected trainer-only supervisor_comments.",
+      bn: "Proposal 007-\u09AD\u09BF\u09A4\u09CD\u09A4\u09BF\u0995 \u09A8\u09BF\u09B0\u09BE\u09AA\u09A6 \u098F\u099F\u09BE\u099A\u09AE\u09C7\u09A8\u09CD\u099F \u09B2\u0997\u09AC\u09C1\u0995 \u0993 \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F\u09AF\u09CB\u0997\u09CD\u09AF \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F\u0964"
+    },
+    iconKey: "briefcase",
+    requiredPermission: "tools:training",
+    minimumRole: "student_viewer",
+    keywords: ["industrial", "attachment", "internship", "logbook", "supervisor", "\u098F\u099F\u09BE\u099A\u09AE\u09C7\u09A8\u09CD\u099F"],
+    deliverables: [
+      { en: "Structured work logs & progress tracker", bn: "\u09B8\u09CD\u099F\u09CD\u09B0\u09BE\u0995\u099A\u09BE\u09B0\u09CD\u09A1 \u0995\u09BE\u099C\u09C7\u09B0 \u09B2\u0997 \u0993 \u0985\u0997\u09CD\u09B0\u0997\u09A4\u09BF \u099F\u09CD\u09B0\u09CD\u09AF\u09BE\u0995\u09BE\u09B0" },
+      { en: "Trainer comments & report export", bn: "\u09AA\u09CD\u09B0\u09B6\u09BF\u0995\u09CD\u09B7\u0995\u09C7\u09B0 \u09AE\u09A8\u09CD\u09A4\u09AC\u09CD\u09AF \u0993 \u09B0\u09BF\u09AA\u09CB\u09B0\u09CD\u099F \u098F\u0995\u09CD\u09B8\u09AA\u09CB\u09B0\u09CD\u099F" }
     ]
   }
 ];
@@ -3496,6 +3912,770 @@ function createAssessmentRouter() {
   return router;
 }
 
+// server/routes/trainingRoutes.ts
+import { Router as Router4 } from "express";
+import { z as z4 } from "zod";
+import { createClient as createClient2 } from "@supabase/supabase-js";
+var ALL_ROLES = [
+  "super_admin",
+  "admin_trainer",
+  "team_member",
+  "student_viewer"
+];
+var TRAINER_ROLES = ["super_admin", "admin_trainer"];
+var PROPOSAL_007 = "supabase/proposals/007_training_operations_proposal.sql";
+var uuidSchema3 = z4.string().uuid();
+var dateSchema = z4.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable();
+function isMigrationMissing(err) {
+  if (!err) return false;
+  return err.code === "42P01" || err.code === "42883" || err.code === "PGRST205" || err.code === "PGRST202" || /does not exist|could not find the table|could not find the function/i.test(err.message ?? "");
+}
+function sendMigrationMissing2(res) {
+  res.status(503).json({
+    error: "Training operations tables are not provisioned yet. Review SQL Proposal 007 before applying.",
+    code: "MIGRATION_REQUIRED",
+    proposalFile: PROPOSAL_007
+  });
+}
+function handleDbError(res, err, fallback) {
+  if (isMigrationMissing(err)) {
+    sendMigrationMissing2(res);
+    return;
+  }
+  const status = err.code === "42501" ? 403 : err.code === "23505" ? 409 : err.code === "22023" || err.code === "23503" ? 400 : 502;
+  res.status(status).json({
+    error: err.message || fallback,
+    code: err.code === "42501" ? "FORBIDDEN" : err.code === "23505" ? "DUPLICATE_RECORD" : err.code === "22023" || err.code === "23503" ? "VALIDATION_ERROR" : "DATABASE_ERROR"
+  });
+}
+var batchSchema = z4.object({
+  code: z4.string().trim().min(2).max(40),
+  name: z4.string().trim().min(2).max(140),
+  courseTitle: z4.string().trim().min(2).max(160),
+  status: z4.enum(["upcoming", "active", "completed", "archived"]).optional().default("upcoming"),
+  capacity: z4.number().int().min(1).max(500).optional().default(30),
+  startDate: dateSchema,
+  endDate: dateSchema,
+  notes: z4.string().max(2e3).optional().default("")
+});
+var studentSchema = z4.object({
+  batchId: z4.string().uuid().optional().nullable(),
+  userId: z4.string().uuid().optional().nullable(),
+  fullName: z4.string().trim().min(2).max(140),
+  rollNumber: z4.string().trim().max(40).optional().default(""),
+  registrationNumber: z4.string().trim().max(60).optional().default(""),
+  phone: z4.string().trim().max(40).optional().default(""),
+  status: z4.enum(["active", "completed", "dropped"]).optional().default("active")
+});
+var attendanceBulkSchema = z4.object({
+  batchId: z4.string().uuid(),
+  attendanceDate: z4.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  sessionLabel: z4.string().trim().min(1).max(40).optional().default("default"),
+  allowOverwrite: z4.boolean().optional().default(false),
+  entries: z4.array(
+    z4.object({
+      studentId: z4.string().uuid(),
+      status: z4.enum(["present", "absent", "late", "excused"]),
+      note: z4.string().max(400).optional().default("")
+    })
+  ).min(1).max(200)
+});
+var homeworkSchema = z4.object({
+  batchId: z4.string().uuid().optional().nullable(),
+  assignedStudentIds: z4.array(z4.string().uuid()).max(200).optional().default([]),
+  title: z4.string().trim().min(2).max(160),
+  description: z4.string().max(3e3).optional().default(""),
+  instructions: z4.string().max(4e3).optional().default(""),
+  maxMarks: z4.number().positive().max(1e3).optional().default(10),
+  dueAt: z4.string().optional().nullable(),
+  status: z4.enum(["draft", "open", "closed"]).optional().default("open")
+});
+var hwSubmitSchema = z4.object({
+  content: z4.string().max(8e3).optional().default(""),
+  attachmentUrl: z4.string().max(1e3).optional().default("")
+});
+var hwGradeSchema = z4.object({
+  status: z4.enum(["reviewed", "needs_revision"]),
+  marks: z4.number().min(0).max(1e3).nullable(),
+  feedback: z4.string().max(2e3).optional().default("")
+});
+var certificateSchema = z4.object({
+  batchId: z4.string().uuid().optional().nullable(),
+  studentId: z4.string().uuid().optional().nullable(),
+  certificateCode: z4.string().trim().min(6).max(64),
+  institutionName: z4.string().trim().min(2).max(160),
+  studentName: z4.string().trim().min(2).max(140),
+  courseTitle: z4.string().trim().min(2).max(160),
+  completionDate: z4.string().regex(/^\d{4}-\d{2}-\d{2}$/),
+  issuerName: z4.string().trim().min(2).max(140),
+  issuerTitle: z4.string().max(120).optional().default(""),
+  templateKey: z4.enum(["classic", "modern", "minimal"]).optional().default("classic")
+});
+var examSchema = z4.object({
+  batchId: z4.string().uuid().optional().nullable(),
+  name: z4.string().trim().min(2).max(160),
+  courseTitle: z4.string().max(160).optional().default(""),
+  examDate: dateSchema,
+  examCenter: z4.string().max(200).optional().default(""),
+  instructions: z4.string().max(3e3).optional().default(""),
+  passPercent: z4.number().min(0).max(100).optional().default(40),
+  rankEnabled: z4.boolean().optional().default(false),
+  subjects: z4.array(
+    z4.object({
+      subjectName: z4.string().trim().min(1).max(120),
+      subjectCode: z4.string().max(30).optional().default(""),
+      maxMarks: z4.number().positive().max(1e3),
+      passMarks: z4.number().min(0).max(1e3).optional().default(0)
+    })
+  ).max(30).optional().default([])
+});
+var admitCardSchema = z4.object({
+  examId: z4.string().uuid(),
+  studentId: z4.string().uuid(),
+  admitCode: z4.string().trim().min(6).max(64),
+  rollNumber: z4.string().max(40).optional().default(""),
+  registrationNumber: z4.string().max(60).optional().default("")
+});
+var marksBulkSchema = z4.object({
+  examId: z4.string().uuid(),
+  entries: z4.array(
+    z4.object({
+      subjectId: z4.string().uuid(),
+      studentId: z4.string().uuid(),
+      obtainedMarks: z4.number().min(0).max(1e3).nullable(),
+      isAbsent: z4.boolean().optional().default(false),
+      isIncomplete: z4.boolean().optional().default(false)
+    })
+  ).min(1).max(500)
+});
+var attachmentSchema = z4.object({
+  organizationName: z4.string().trim().min(2).max(160),
+  supervisorName: z4.string().max(140).optional().default(""),
+  supervisorRole: z4.string().max(120).optional().default(""),
+  projectTitle: z4.string().trim().min(2).max(160),
+  description: z4.string().max(3e3).optional().default(""),
+  startDate: dateSchema,
+  endDate: dateSchema,
+  finalSummary: z4.string().max(4e3).optional().default(""),
+  logs: z4.array(z4.record(z4.string(), z4.unknown())).max(150).optional().default([]),
+  supervisorComments: z4.string().max(2e3).optional().default(""),
+  progressPercent: z4.number().int().min(0).max(100).optional().default(0)
+});
+function createTrainingRouter() {
+  const router = Router4();
+  router.get("/certificates/verify/:code", async (req, res) => {
+    const code = (req.params.code ?? "").trim();
+    if (code.length < 6 || code.length > 64) {
+      res.status(400).json({ error: "Invalid certificate code format.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const url = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "";
+    const anonKey = process.env.VITE_SUPABASE_ANON_KEY || process.env.SUPABASE_ANON_KEY || "";
+    if (!url || anonKey.length <= 10) {
+      res.status(503).json({
+        error: "Certificate verification requires Supabase configuration and Proposal 007.",
+        code: "MIGRATION_REQUIRED",
+        proposalFile: PROPOSAL_007
+      });
+      return;
+    }
+    const publicClient = createClient2(url, anonKey, {
+      auth: { persistSession: false, autoRefreshToken: false }
+    });
+    const { data, error } = await publicClient.rpc("verify_certificate_by_code", {
+      target_code: code
+    });
+    if (error) {
+      handleDbError(res, error, "Unable to verify certificate.");
+      return;
+    }
+    const record = Array.isArray(data) ? data[0] ?? null : null;
+    if (!record) {
+      res.status(404).json({ verified: false, error: "Certificate not found.", code: "NOT_FOUND" });
+      return;
+    }
+    res.json({ verified: record.status === "issued", certificate: record });
+  });
+  router.get("/batches", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    const { data, error } = await req.supabaseUserClient.from("training_batches").select("*").eq("workspace_id", req.workspaceUser.workspaceId).order("created_at", { ascending: false });
+    if (error) return handleDbError(res, error, "Unable to load batches.");
+    res.json({ batches: data ?? [] });
+  });
+  router.post("/batches", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const parsed = batchSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid batch payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const { data, error } = await req.supabaseUserClient.from("training_batches").insert({
+      workspace_id: req.workspaceUser.workspaceId,
+      code: d.code,
+      name: d.name,
+      course_title: d.courseTitle,
+      status: d.status,
+      capacity: d.capacity,
+      start_date: d.startDate ?? null,
+      end_date: d.endDate ?? null,
+      notes: d.notes,
+      created_by: req.workspaceUser.userId
+    }).select("*").single();
+    if (error) return handleDbError(res, error, "Unable to create batch.");
+    res.status(201).json({ batch: data });
+  });
+  router.patch("/batches/:id", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const id = uuidSchema3.safeParse(req.params.id);
+    const parsed = batchSchema.partial().safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: "Invalid batch update payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const patch = {};
+    if (d.code !== void 0) patch.code = d.code;
+    if (d.name !== void 0) patch.name = d.name;
+    if (d.courseTitle !== void 0) patch.course_title = d.courseTitle;
+    if (d.status !== void 0) patch.status = d.status;
+    if (d.capacity !== void 0) patch.capacity = d.capacity;
+    if (d.startDate !== void 0) patch.start_date = d.startDate;
+    if (d.endDate !== void 0) patch.end_date = d.endDate;
+    if (d.notes !== void 0) patch.notes = d.notes;
+    const { data, error } = await req.supabaseUserClient.from("training_batches").update(patch).eq("id", id.data).eq("workspace_id", req.workspaceUser.workspaceId).select("*").maybeSingle();
+    if (error) return handleDbError(res, error, "Unable to update batch.");
+    if (!data) {
+      res.status(404).json({ error: "Batch not found.", code: "NOT_FOUND" });
+      return;
+    }
+    res.json({ batch: data });
+  });
+  router.delete("/batches/:id", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const id = uuidSchema3.safeParse(req.params.id);
+    if (!id.success) {
+      res.status(400).json({ error: "Invalid batch ID.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const { error } = await req.supabaseUserClient.from("training_batches").delete().eq("id", id.data).eq("workspace_id", req.workspaceUser.workspaceId);
+    if (error) return handleDbError(res, error, "Unable to delete batch.");
+    res.json({ deleted: true });
+  });
+  router.get("/students", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    let query = req.supabaseUserClient.from("training_students").select("*").eq("workspace_id", req.workspaceUser.workspaceId).order("full_name", { ascending: true });
+    if (typeof req.query.batchId === "string" && uuidSchema3.safeParse(req.query.batchId).success) {
+      query = query.eq("batch_id", req.query.batchId);
+    }
+    const { data, error } = await query;
+    if (error) return handleDbError(res, error, "Unable to load students.");
+    res.json({ students: data ?? [] });
+  });
+  router.post("/students", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const parsed = studentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid student payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const { data, error } = await req.supabaseUserClient.from("training_students").insert({
+      workspace_id: req.workspaceUser.workspaceId,
+      batch_id: d.batchId ?? null,
+      user_id: d.userId ?? null,
+      full_name: d.fullName,
+      roll_number: d.rollNumber,
+      registration_number: d.registrationNumber,
+      phone: d.phone,
+      status: d.status,
+      created_by: req.workspaceUser.userId
+    }).select("*").single();
+    if (error) return handleDbError(res, error, "Unable to create student.");
+    res.status(201).json({ student: data });
+  });
+  router.get("/attendance", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    let query = req.supabaseUserClient.from("training_attendance").select("*").eq("workspace_id", req.workspaceUser.workspaceId).order("attendance_date", { ascending: false }).limit(1e3);
+    if (typeof req.query.batchId === "string" && uuidSchema3.safeParse(req.query.batchId).success) {
+      query = query.eq("batch_id", req.query.batchId);
+    }
+    const { data, error } = await query;
+    if (error) return handleDbError(res, error, "Unable to load attendance.");
+    res.json({ attendance: data ?? [] });
+  });
+  router.post("/attendance/bulk", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const parsed = attendanceBulkSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid attendance payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const rows = d.entries.map((entry) => ({
+      workspace_id: req.workspaceUser.workspaceId,
+      batch_id: d.batchId,
+      student_id: entry.studentId,
+      attendance_date: d.attendanceDate,
+      session_label: d.sessionLabel,
+      status: entry.status,
+      note: entry.note,
+      created_by: req.workspaceUser.userId
+    }));
+    const client = req.supabaseUserClient;
+    const result = d.allowOverwrite ? await client.from("training_attendance").upsert(rows, { onConflict: "workspace_id,batch_id,student_id,attendance_date,session_label" }).select("*") : await client.from("training_attendance").insert(rows).select("*");
+    if (result.error) return handleDbError(res, result.error, "Unable to save attendance.");
+    res.status(201).json({ attendance: result.data ?? [] });
+  });
+  router.get("/homework", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    const client = req.supabaseUserClient;
+    const wsId = req.workspaceUser.workspaceId;
+    const [hwRes, subRes] = await Promise.all([
+      client.from("training_homework").select("*").eq("workspace_id", wsId).order("created_at", { ascending: false }),
+      client.from("training_homework_submissions").select("*").eq("workspace_id", wsId).order("submitted_at", { ascending: false })
+    ]);
+    if (hwRes.error) return handleDbError(res, hwRes.error, "Unable to load homework.");
+    if (subRes.error) return handleDbError(res, subRes.error, "Unable to load submissions.");
+    res.json({ homework: hwRes.data ?? [], submissions: subRes.data ?? [] });
+  });
+  router.post("/homework", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const parsed = homeworkSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid homework payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const { data, error } = await req.supabaseUserClient.from("training_homework").insert({
+      workspace_id: req.workspaceUser.workspaceId,
+      batch_id: d.batchId ?? null,
+      assigned_student_ids: d.assignedStudentIds,
+      title: d.title,
+      description: d.description,
+      instructions: d.instructions,
+      max_marks: d.maxMarks,
+      due_at: d.dueAt ?? null,
+      status: d.status,
+      created_by: req.workspaceUser.userId
+    }).select("*").single();
+    if (error) return handleDbError(res, error, "Unable to create homework.");
+    res.status(201).json({ homework: data });
+  });
+  router.post("/homework/:id/submit", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    const id = uuidSchema3.safeParse(req.params.id);
+    const parsed = hwSubmitSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: "Invalid submission payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const { data, error } = await req.supabaseUserClient.from("training_homework_submissions").insert({
+      workspace_id: req.workspaceUser.workspaceId,
+      homework_id: id.data,
+      student_user_id: req.workspaceUser.userId,
+      content: parsed.data.content,
+      attachment_url: parsed.data.attachmentUrl
+    }).select("*").single();
+    if (error) return handleDbError(res, error, "Unable to submit homework.");
+    res.status(201).json({ submission: data });
+  });
+  router.patch("/homework/submissions/:id/grade", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const id = uuidSchema3.safeParse(req.params.id);
+    const parsed = hwGradeSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: "Invalid grading payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const { data, error } = await req.supabaseUserClient.from("training_homework_submissions").update({
+      status: parsed.data.status,
+      marks: parsed.data.marks,
+      feedback: parsed.data.feedback
+    }).eq("id", id.data).eq("workspace_id", req.workspaceUser.workspaceId).select("*").maybeSingle();
+    if (error) return handleDbError(res, error, "Unable to grade submission.");
+    if (!data) {
+      res.status(404).json({ error: "Submission not found.", code: "NOT_FOUND" });
+      return;
+    }
+    res.json({ submission: data });
+  });
+  router.get("/certificates", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const { data, error } = await req.supabaseUserClient.from("training_certificates").select("*").eq("workspace_id", req.workspaceUser.workspaceId).order("created_at", { ascending: false });
+    if (error) return handleDbError(res, error, "Unable to load certificates.");
+    res.json({ certificates: data ?? [] });
+  });
+  router.post("/certificates", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const parsed = certificateSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid certificate payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const { data, error } = await req.supabaseUserClient.from("training_certificates").insert({
+      workspace_id: req.workspaceUser.workspaceId,
+      batch_id: d.batchId ?? null,
+      student_id: d.studentId ?? null,
+      certificate_code: d.certificateCode.toUpperCase(),
+      institution_name: d.institutionName,
+      student_name: d.studentName,
+      course_title: d.courseTitle,
+      completion_date: d.completionDate,
+      issuer_name: d.issuerName,
+      issuer_title: d.issuerTitle,
+      template_key: d.templateKey,
+      created_by: req.workspaceUser.userId
+    }).select("*").single();
+    if (error) return handleDbError(res, error, "Unable to issue certificate.");
+    res.status(201).json({ certificate: data });
+  });
+  router.get("/exams", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    const client = req.supabaseUserClient;
+    const wsId = req.workspaceUser.workspaceId;
+    const [examRes, subjRes] = await Promise.all([
+      client.from("training_exams").select("*").eq("workspace_id", wsId).order("created_at", { ascending: false }),
+      client.from("training_exam_subjects").select("*").eq("workspace_id", wsId).order("sort_order", { ascending: true })
+    ]);
+    if (examRes.error) return handleDbError(res, examRes.error, "Unable to load exams.");
+    if (subjRes.error) return handleDbError(res, subjRes.error, "Unable to load exam subjects.");
+    res.json({ exams: examRes.data ?? [], subjects: subjRes.data ?? [] });
+  });
+  router.post("/exams", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const parsed = examSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid exam payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const client = req.supabaseUserClient;
+    const { data: exam, error: examErr } = await client.from("training_exams").insert({
+      workspace_id: req.workspaceUser.workspaceId,
+      batch_id: d.batchId ?? null,
+      name: d.name,
+      course_title: d.courseTitle,
+      exam_date: d.examDate ?? null,
+      exam_center: d.examCenter,
+      instructions: d.instructions,
+      pass_percent: d.passPercent,
+      rank_enabled: d.rankEnabled,
+      created_by: req.workspaceUser.userId
+    }).select("*").single();
+    if (examErr) return handleDbError(res, examErr, "Unable to create exam.");
+    let subjects = [];
+    if (d.subjects.length > 0 && exam?.id) {
+      const { data: subjRows, error: subjErr } = await client.from("training_exam_subjects").insert(
+        d.subjects.map((s, idx) => ({
+          workspace_id: req.workspaceUser.workspaceId,
+          exam_id: exam.id,
+          subject_name: s.subjectName,
+          subject_code: s.subjectCode,
+          max_marks: s.maxMarks,
+          pass_marks: s.passMarks,
+          sort_order: idx,
+          created_by: req.workspaceUser.userId
+        }))
+      ).select("*");
+      if (subjErr) return handleDbError(res, subjErr, "Unable to save exam subjects.");
+      subjects = subjRows ?? [];
+    }
+    res.status(201).json({ exam, subjects });
+  });
+  router.get("/admit-cards", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    const { data, error } = await req.supabaseUserClient.from("training_admit_cards").select("*").eq("workspace_id", req.workspaceUser.workspaceId).order("created_at", { ascending: false });
+    if (error) return handleDbError(res, error, "Unable to load admit cards.");
+    res.json({ admitCards: data ?? [] });
+  });
+  router.post("/admit-cards", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const parsed = admitCardSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid admit card payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const { data, error } = await req.supabaseUserClient.from("training_admit_cards").insert({
+      workspace_id: req.workspaceUser.workspaceId,
+      exam_id: d.examId,
+      student_id: d.studentId,
+      admit_code: d.admitCode.toUpperCase(),
+      roll_number: d.rollNumber,
+      registration_number: d.registrationNumber,
+      created_by: req.workspaceUser.userId
+    }).select("*").single();
+    if (error) return handleDbError(res, error, "Unable to create admit card.");
+    res.status(201).json({ admitCard: data });
+  });
+  router.get("/marks", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    let query = req.supabaseUserClient.from("training_marks").select("*").eq("workspace_id", req.workspaceUser.workspaceId);
+    if (typeof req.query.examId === "string" && uuidSchema3.safeParse(req.query.examId).success) {
+      query = query.eq("exam_id", req.query.examId);
+    }
+    const { data, error } = await query;
+    if (error) return handleDbError(res, error, "Unable to load marks.");
+    res.json({ marks: data ?? [] });
+  });
+  router.post("/marks/bulk", requireWorkspaceRole(TRAINER_ROLES), async (req, res) => {
+    const parsed = marksBulkSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid marks payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const rows = d.entries.map((entry) => ({
+      workspace_id: req.workspaceUser.workspaceId,
+      exam_id: d.examId,
+      subject_id: entry.subjectId,
+      student_id: entry.studentId,
+      obtained_marks: entry.isAbsent || entry.isIncomplete ? null : entry.obtainedMarks,
+      is_absent: entry.isAbsent,
+      is_incomplete: entry.isIncomplete,
+      created_by: req.workspaceUser.userId
+    }));
+    const { data, error } = await req.supabaseUserClient.from("training_marks").upsert(rows, { onConflict: "workspace_id,exam_id,subject_id,student_id" }).select("*");
+    if (error) return handleDbError(res, error, "Unable to save marks.");
+    res.status(201).json({ marks: data ?? [] });
+  });
+  router.get("/attachments", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    const { data, error } = await req.supabaseUserClient.from("training_attachment_projects").select("*").eq("workspace_id", req.workspaceUser.workspaceId).order("updated_at", { ascending: false });
+    if (error) return handleDbError(res, error, "Unable to load attachment projects.");
+    res.json({ projects: data ?? [] });
+  });
+  router.post("/attachments", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    const parsed = attachmentSchema.safeParse(req.body);
+    if (!parsed.success) {
+      res.status(400).json({ error: "Invalid industrial attachment payload.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const isTrainer = TRAINER_ROLES.includes(req.workspaceUser.role);
+    const { data, error } = await req.supabaseUserClient.from("training_attachment_projects").insert({
+      workspace_id: req.workspaceUser.workspaceId,
+      student_user_id: req.workspaceUser.userId,
+      organization_name: d.organizationName,
+      supervisor_name: d.supervisorName,
+      supervisor_role: d.supervisorRole,
+      project_title: d.projectTitle,
+      description: d.description,
+      start_date: d.startDate ?? null,
+      end_date: d.endDate ?? null,
+      final_summary: d.finalSummary,
+      logs: d.logs,
+      supervisor_comments: isTrainer ? d.supervisorComments : "",
+      progress_percent: d.progressPercent,
+      created_by: req.workspaceUser.userId
+    }).select("*").single();
+    if (error) return handleDbError(res, error, "Unable to create industrial attachment project.");
+    res.status(201).json({ project: data });
+  });
+  router.patch("/attachments/:id", requireWorkspaceRole(ALL_ROLES), async (req, res) => {
+    const id = uuidSchema3.safeParse(req.params.id);
+    const parsed = attachmentSchema.partial().safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: "Invalid industrial attachment update.", code: "VALIDATION_ERROR" });
+      return;
+    }
+    const d = parsed.data;
+    const isTrainer = TRAINER_ROLES.includes(req.workspaceUser.role);
+    const patch = {};
+    if (d.organizationName !== void 0) patch.organization_name = d.organizationName;
+    if (d.supervisorName !== void 0) patch.supervisor_name = d.supervisorName;
+    if (d.supervisorRole !== void 0) patch.supervisor_role = d.supervisorRole;
+    if (d.projectTitle !== void 0) patch.project_title = d.projectTitle;
+    if (d.description !== void 0) patch.description = d.description;
+    if (d.startDate !== void 0) patch.start_date = d.startDate;
+    if (d.endDate !== void 0) patch.end_date = d.endDate;
+    if (d.finalSummary !== void 0) patch.final_summary = d.finalSummary;
+    if (d.logs !== void 0) patch.logs = d.logs;
+    if (d.progressPercent !== void 0) patch.progress_percent = d.progressPercent;
+    if (isTrainer && d.supervisorComments !== void 0) {
+      patch.supervisor_comments = d.supervisorComments;
+    }
+    const { data, error } = await req.supabaseUserClient.from("training_attachment_projects").update(patch).eq("id", id.data).eq("workspace_id", req.workspaceUser.workspaceId).select("*").maybeSingle();
+    if (error) return handleDbError(res, error, "Unable to update industrial attachment project.");
+    if (!data) {
+      res.status(404).json({ error: "Project not found or not permitted.", code: "NOT_FOUND" });
+      return;
+    }
+    res.json({ project: data });
+  });
+  return router;
+}
+
+// server/routes/validatorRoutes.ts
+import { Router as Router5 } from "express";
+import dns from "node:dns/promises";
+import net from "node:net";
+import { z as z5 } from "zod";
+var ALL_ROLES2 = [
+  "super_admin",
+  "admin_trainer",
+  "team_member",
+  "student_viewer"
+];
+var fetchSchema = z5.object({
+  url: z5.string().url().max(600),
+  kind: z5.enum(["robots", "sitemap"])
+});
+var MAX_RESPONSE_BYTES = 512 * 1024;
+var MAX_REDIRECTS = 3;
+var FETCH_TIMEOUT_MS = 5e3;
+function isBlockedIpAddress(ip) {
+  const normalized = ip.trim().toLowerCase();
+  if (!normalized) return true;
+  const mappedPrefix = "::ffff:";
+  if (normalized.startsWith(mappedPrefix)) {
+    const v4 = normalized.slice(mappedPrefix.length);
+    if (net.isIPv4(v4)) return isBlockedIpAddress(v4);
+  }
+  if (net.isIPv4(normalized)) {
+    const parts = normalized.split(".").map(Number);
+    if (parts.length !== 4 || parts.some((p) => Number.isNaN(p) || p < 0 || p > 255)) {
+      return true;
+    }
+    const [a, b] = parts;
+    if (a === 0 || a === 10 || a === 127) return true;
+    if (a === 169 && b === 254) return true;
+    if (a === 172 && b >= 16 && b <= 31) return true;
+    if (a === 192 && b === 168) return true;
+    if (a === 100 && b >= 64 && b <= 127) return true;
+    if (a >= 224) return true;
+    return false;
+  }
+  if (net.isIPv6(normalized)) {
+    if (normalized === "::" || normalized === "::1") return true;
+    if (normalized.startsWith("fc") || normalized.startsWith("fd")) return true;
+    if (normalized.startsWith("fe8") || normalized.startsWith("fe9") || normalized.startsWith("fea") || normalized.startsWith("feb")) {
+      return true;
+    }
+    if (normalized.startsWith("ff")) return true;
+    return false;
+  }
+  return true;
+}
+async function assertSafePublicUrl(rawUrl) {
+  const parsed = new URL(rawUrl);
+  if (parsed.protocol !== "http:" && parsed.protocol !== "https:") {
+    throw new Error("Only http:// and https:// URLs are allowed.");
+  }
+  const host = parsed.hostname.toLowerCase();
+  if (host === "localhost" || host.endsWith(".localhost") || host.endsWith(".local") || host.endsWith(".internal")) {
+    throw new Error("Local or internal hostnames are blocked.");
+  }
+  if (net.isIP(host)) {
+    if (isBlockedIpAddress(host)) {
+      throw new Error("Private or reserved IP addresses are blocked.");
+    }
+    return parsed;
+  }
+  const records = await dns.lookup(host, { all: true, verbatim: true });
+  if (!records.length) {
+    throw new Error("Could not resolve hostname.");
+  }
+  for (const record of records) {
+    if (isBlockedIpAddress(record.address)) {
+      throw new Error("Resolved address is private or reserved and cannot be fetched.");
+    }
+  }
+  return parsed;
+}
+async function fetchPublicTextSafely(rawUrl, kind) {
+  let currentUrl = rawUrl;
+  let redirects = 0;
+  while (redirects <= MAX_REDIRECTS) {
+    const safeUrl = await assertSafePublicUrl(currentUrl);
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+    try {
+      const response = await fetch(safeUrl.toString(), {
+        method: "GET",
+        redirect: "manual",
+        signal: controller.signal,
+        headers: {
+          "User-Agent": "MasterToolkit-Validator/1.0 (+read-only)",
+          Accept: kind === "robots" ? "text/plain,*/*;q=0.5" : "application/xml,text/xml,*/*;q=0.5"
+        }
+      });
+      if (response.status >= 300 && response.status < 400) {
+        const location = response.headers.get("location");
+        if (!location) {
+          throw new Error("Redirect response did not specify a Location header.");
+        }
+        redirects += 1;
+        currentUrl = new URL(location, safeUrl).toString();
+        continue;
+      }
+      if (!response.ok) {
+        throw new Error(`Remote server returned HTTP ${response.status}.`);
+      }
+      const contentType = (response.headers.get("content-type") || "").toLowerCase();
+      const allowed = kind === "robots" ? contentType.includes("text/plain") || contentType === "" || contentType.includes("octet-stream") : contentType.includes("xml") || contentType.includes("text/plain") || contentType === "";
+      if (!allowed) {
+        throw new Error(`Unsupported content-type "${contentType}" for ${kind} validation.`);
+      }
+      const reader = response.body?.getReader();
+      if (!reader) {
+        const text = (await response.text()).slice(0, MAX_RESPONSE_BYTES);
+        return { finalUrl: safeUrl.toString(), status: response.status, contentType, body: text, truncated: false };
+      }
+      const chunks = [];
+      let totalBytes = 0;
+      let truncated = false;
+      while (true) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        if (!value) continue;
+        totalBytes += value.byteLength;
+        if (totalBytes > MAX_RESPONSE_BYTES) {
+          const allowedLen = value.byteLength - (totalBytes - MAX_RESPONSE_BYTES);
+          if (allowedLen > 0) chunks.push(value.slice(0, allowedLen));
+          truncated = true;
+          await reader.cancel();
+          break;
+        }
+        chunks.push(value);
+      }
+      const merged = new Uint8Array(Math.min(totalBytes, MAX_RESPONSE_BYTES));
+      let offset = 0;
+      for (const c of chunks) {
+        merged.set(c, offset);
+        offset += c.byteLength;
+      }
+      const decoder = new TextDecoder("utf-8", { fatal: false });
+      return {
+        finalUrl: safeUrl.toString(),
+        status: response.status,
+        contentType,
+        body: decoder.decode(merged),
+        truncated
+      };
+    } finally {
+      clearTimeout(timeout);
+    }
+  }
+  throw new Error("Too many redirects.");
+}
+function createValidatorRouter() {
+  const router = Router5();
+  router.post(
+    "/fetch-url",
+    requireWorkspaceRole(ALL_ROLES2),
+    async (req, res) => {
+      const parsed = fetchSchema.safeParse(req.body);
+      if (!parsed.success) {
+        res.status(400).json({ error: "Invalid URL or validator kind.", code: "VALIDATION_ERROR" });
+        return;
+      }
+      try {
+        const result = await fetchPublicTextSafely(parsed.data.url, parsed.data.kind);
+        res.json({ ok: true, ...result });
+      } catch (err) {
+        const msg = err instanceof Error ? err.message : "Unable to fetch remote URL.";
+        const blocked = /blocked|private|reserved|local|only http/i.test(msg);
+        res.status(blocked ? 403 : 502).json({
+          error: msg,
+          code: blocked ? "SSRF_BLOCKED" : "FETCH_FAILED"
+        });
+      }
+    }
+  );
+  router.get("/meta-page-status", (_req, res) => {
+    const tokenConfigured = Boolean((process.env.META_GRAPH_ACCESS_TOKEN || "").trim());
+    res.json({
+      configured: tokenConfigured,
+      mode: tokenConfigured ? "graph_api_available" : "manual_only",
+      message: tokenConfigured ? "Official Meta Graph API credentials are configured server-side." : "Official Meta Graph API credentials are not configured. Use manual audit mode; no Facebook data is scraped or fabricated."
+    });
+  });
+  return router;
+}
+
 // server/app.ts
 var __filename = fileURLToPath(import.meta.url);
 var __dirname = path.dirname(__filename);
@@ -3508,11 +4688,11 @@ var PHASE1_TABLES = [
   "audit_events"
 ];
 var PHASE2_TABLES = ["workspace_artifacts"];
-var toolQuerySchema = z4.object({
-  q: z4.string().max(120).optional().default(""),
-  category: z4.enum(["all", "web_dev", "marketing", "training"]).optional().default("all"),
-  phase: z4.enum(["all", "1", "2", "3"]).optional().default("all"),
-  role: z4.enum(["super_admin", "admin_trainer", "team_member", "student_viewer"]).optional().default("super_admin")
+var toolQuerySchema = z6.object({
+  q: z6.string().max(120).optional().default(""),
+  category: z6.enum(["all", "web_dev", "marketing", "training"]).optional().default("all"),
+  phase: z6.enum(["all", "1", "2", "3"]).optional().default("all"),
+  role: z6.enum(["super_admin", "admin_trainer", "team_member", "student_viewer"]).optional().default("super_admin")
 });
 function getSupabaseServerEnv() {
   const rawUrl = process.env.VITE_SUPABASE_URL || process.env.SUPABASE_URL || "";
@@ -3674,7 +4854,7 @@ function createApp() {
     } catch {
       dbReachable = false;
     }
-    const anonClient = createClient2(baseUrl, anonKey, {
+    const anonClient = createClient3(baseUrl, anonKey, {
       auth: { persistSession: false, autoRefreshToken: false }
     });
     for (const tableName of PHASE1_TABLES) {
@@ -3808,9 +4988,14 @@ function createApp() {
   app2.get("/api/migrations/assessments-proposal", (_req, res) => {
     serveProposalFile("006_quiz_assessments_and_invitations_proposal.sql", res);
   });
+  app2.get("/api/migrations/training-proposal", (_req, res) => {
+    serveProposalFile("007_training_operations_proposal.sql", res);
+  });
   app2.use("/api/auth", createAuthRoleRouter());
   app2.use("/api/workspace", createWorkspaceRouter());
   app2.use("/api/assessments", createAssessmentRouter());
+  app2.use("/api/training", createTrainingRouter());
+  app2.use("/api/validators", createValidatorRouter());
   app2.use("/api/ai", createAiRouter());
   app2.all("/api/*", (_req, res) => {
     res.status(404).json({ error: "API route not found" });

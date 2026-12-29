@@ -34,34 +34,34 @@ async function withTestServer(
   }
 }
 
-test('all 4 roles enforce exact tool access across all 17 tools and 10 permissions', () => {
-  assert.equal(TOOL_REGISTRY.length, 17);
+test('all 4 roles enforce exact tool access across all 33 tools and 10 permissions', () => {
+  assert.equal(TOOL_REGISTRY.length, 33);
   assert.equal(PERMISSION_CATALOG.length, 10);
   assert.equal(ALL_WORKSPACE_ROLES.length, 4);
 
-  // super_admin: all 10 permissions and all 17 tools
+  // super_admin: all 10 permissions and all 33 tools
   for (const perm of PERMISSION_CATALOG) {
     assert.equal(hasPermission('super_admin', perm.id), true);
   }
   const superSummary = summarizeToolRegistry(TOOL_REGISTRY, 'super_admin');
-  assert.equal(superSummary.accessibleCount, 17);
+  assert.equal(superSummary.accessibleCount, 33);
   assert.equal(superSummary.restrictedCount, 0);
 
-  // admin_trainer: all 17 tools, NO workspace:configure or roles:manage
+  // admin_trainer: all 33 tools, NO workspace:configure or roles:manage
   assert.equal(hasPermission('admin_trainer', 'workspace:configure'), false);
   assert.equal(hasPermission('admin_trainer', 'roles:manage'), false);
   assert.equal(hasPermission('admin_trainer', 'courses:manage'), true);
   assert.equal(hasPermission('admin_trainer', 'audit:view'), true);
-  assert.equal(summarizeToolRegistry(TOOL_REGISTRY, 'admin_trainer').accessibleCount, 17);
+  assert.equal(summarizeToolRegistry(TOOL_REGISTRY, 'admin_trainer').accessibleCount, 33);
 
-  // team_member: 14 tools (must be denied admin_trainer-minimum tools)
+  // team_member: 26 tools (must be denied admin_trainer-minimum tools)
   assert.equal(hasPermission('team_member', 'roles:manage'), false);
   assert.equal(hasPermission('team_member', 'workspace:configure'), false);
   assert.equal(hasPermission('team_member', 'audit:view'), false);
   assert.equal(hasPermission('team_member', 'courses:manage'), false);
   const teamSummary = summarizeToolRegistry(TOOL_REGISTRY, 'team_member');
-  assert.equal(teamSummary.accessibleCount, 14);
-  assert.equal(teamSummary.restrictedCount, 3);
+  assert.equal(teamSummary.accessibleCount, 26);
+  assert.equal(teamSummary.restrictedCount, 7);
   for (const restrictedId of [
     'performance-checklist',
     'campaign-kpi-sheet',
@@ -76,10 +76,10 @@ test('all 4 roles enforce exact tool access across all 17 tools and 10 permissio
     );
   }
 
-  // student_viewer: 4 training tools only
+  // student_viewer: 7 training tools only
   const studentSummary = summarizeToolRegistry(TOOL_REGISTRY, 'student_viewer');
-  assert.equal(studentSummary.accessibleCount, 4);
-  assert.equal(studentSummary.restrictedCount, 13);
+  assert.equal(studentSummary.accessibleCount, 7);
+  assert.equal(studentSummary.restrictedCount, 26);
   assert.equal(ROLE_DEFINITIONS.student_viewer.permissions.join(','), 'tools:training');
 });
 
@@ -229,15 +229,15 @@ test('server endpoints reject privileged signup types, gate protected routes, an
     const teamTools = (await teamToolsRes.json()) as {
       summary: { accessibleCount: number; restrictedCount: number };
     };
-    assert.equal(teamTools.summary.accessibleCount, 14);
-    assert.equal(teamTools.summary.restrictedCount, 3);
+    assert.equal(teamTools.summary.accessibleCount, 26);
+    assert.equal(teamTools.summary.restrictedCount, 7);
 
     const ownerToolsRes = await fetch(`${baseUrl}/api/tools?role=super_admin`);
     assert.equal(ownerToolsRes.status, 200);
     const ownerTools = (await ownerToolsRes.json()) as {
       summary: { accessibleCount: number; restrictedCount: number };
     };
-    assert.equal(ownerTools.summary.accessibleCount, 17);
+    assert.equal(ownerTools.summary.accessibleCount, 33);
     assert.equal(ownerTools.summary.restrictedCount, 0);
 
     // Owner SQL proposal endpoint returns 004 proposal safely (read-only)

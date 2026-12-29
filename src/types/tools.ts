@@ -37,7 +37,20 @@ export interface ToolDescriptor {
     | 'graduationCap'
     | 'sparkles'
     | 'shoppingBag'
-    | 'download';
+    | 'download'
+    | 'play'
+    | 'shield'
+    | 'map'
+    | 'columns'
+    | 'checkSquare'
+    | 'calendarCheck'
+    | 'clipboardList'
+    | 'award'
+    | 'idCard'
+    | 'users'
+    | 'briefcase'
+    | 'facebook'
+    | 'fileCode';
   requiredPermission: Permission;
   minimumRole: UserRole;
   keywords: string[];

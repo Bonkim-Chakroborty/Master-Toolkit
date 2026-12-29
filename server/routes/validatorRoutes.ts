@@ -3,14 +3,8 @@ import dns from 'node:dns/promises';
 import net from 'node:net';
 import { z } from 'zod';
 import { requireWorkspaceRole } from '../lib/supabaseAuth.ts';
-import type { UserRole } from '../../src/types/auth.ts';
-
-const ALL_ROLES: readonly UserRole[] = [
-  'super_admin',
-  'admin_trainer',
-  'team_member',
-  'student_viewer',
-];
+import { validatorUserRateLimiter } from '../lib/rateLimit.ts';
+import { ALL_WORKSPACE_ROLES } from '../../src/utils/rolePolicy.ts';
 
 const fetchSchema = z.object({
   url: z.string().url().max(600),
@@ -29,11 +23,13 @@ export function isBlockedIpAddress(ip: string): boolean {
   const normalized = ip.trim().toLowerCase();
   if (!normalized) return true;
 
-  // Handle IPv4-mapped IPv6 addresses like ::ffff:127.0.0.1
+  // Handle IPv4-mapped IPv6 addresses (dotted-quad like ::ffff:127.0.0.1 and hex forms like ::ffff:7f00:1)
   const mappedPrefix = '::ffff:';
   if (normalized.startsWith(mappedPrefix)) {
     const v4 = normalized.slice(mappedPrefix.length);
     if (net.isIPv4(v4)) return isBlockedIpAddress(v4);
+    // Block hex-encoded or non-standard IPv4-mapped forms outright to prevent SSRF bypass
+    return true;
   }
 
   if (net.isIPv4(normalized)) {
@@ -58,6 +54,12 @@ export function isBlockedIpAddress(ip: string): boolean {
       return true; // link-local
     }
     if (normalized.startsWith('ff')) return true; // multicast
+    if (normalized.startsWith('64:ff9b:') || normalized.startsWith('2002:')) {
+      return true; // NAT64 / 6to4 IPv4-embedded ranges
+    }
+    if (normalized.includes(':ffff:')) {
+      return true; // expanded IPv4-mapped IPv6 forms (e.g. 0:0:0:0:0:ffff:7f00:1)
+    }
     return false;
   }
 
@@ -192,8 +194,18 @@ export function createValidatorRouter(): Router {
 
   router.post(
     '/fetch-url',
-    requireWorkspaceRole(ALL_ROLES),
+    requireWorkspaceRole(ALL_WORKSPACE_ROLES),
     async (req: Request, res: Response) => {
+      const userId = req.workspaceUser?.userId || req.ip || 'anonymous';
+      const limit = validatorUserRateLimiter.check(userId);
+      if (!limit.allowed) {
+        res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+        res.status(429).json({
+          error: `Too many fetch requests. Retry in ${limit.retryAfterSeconds} seconds.`,
+          code: 'RATE_LIMITED',
+        });
+        return;
+      }
       const parsed = fetchSchema.safeParse(req.body);
       if (!parsed.success) {
         res.status(400).json({ error: 'Invalid URL or validator kind.', code: 'VALIDATION_ERROR' });

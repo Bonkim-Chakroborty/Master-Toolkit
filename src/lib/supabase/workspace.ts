@@ -4,6 +4,14 @@ import type { Database } from './types';
 import type { UserRole } from '../../types/auth';
 
 import { getActiveSessionAccessToken } from './artifacts';
+import {
+  buildWorkspaceHeaders,
+  getActiveWorkspaceId,
+  isWorkspaceForbiddenResponse,
+  notifyWorkspaceForbidden,
+  resolveSelectedWorkspace,
+  setActiveWorkspaceId,
+} from '../workspace/activeWorkspace';
 
 export type WorkspaceRow = Database['public']['Tables']['workspaces']['Row'];
 export type WorkspaceMemberRow = Database['public']['Tables']['workspace_members']['Row'];
@@ -101,8 +109,12 @@ export async function loadActiveWorkspaceSnapshot(): Promise<{
     };
   }
 
-  const workspaceId = resolved.workspaceId;
-  const currentRole = resolved.role;
+  const preferredId = getActiveWorkspaceId();
+  const selection = resolveSelectedWorkspace(resolved.memberships, preferredId);
+  const selected = selection.selected ?? resolved.memberships[0]!;
+  const workspaceId = selected.workspaceId;
+  const currentRole = selected.role;
+  setActiveWorkspaceId(workspaceId);
   const canViewAudit = currentRole === 'super_admin' || currentRole === 'admin_trainer';
 
   const [{ data: workspace }, directoryRes, auditRes] = await Promise.all([
@@ -266,20 +278,22 @@ async function callWorkspaceApi<T>(
     return { ok: false, error: 'Sign in required.', code: 'AUTH_REQUIRED' };
   }
   try {
+    const activeWorkspaceId = getActiveWorkspaceId();
     const res = await fetch(path, {
       ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(init.headers ?? {}),
-      },
+      headers: buildWorkspaceHeaders(token, activeWorkspaceId, init.headers),
     });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
+      const code = typeof body.code === 'string' ? body.code : undefined;
+      const error = typeof body.error === 'string' ? body.error : `Request failed (${res.status}).`;
+      if (isWorkspaceForbiddenResponse(res.status, code)) {
+        notifyWorkspaceForbidden({ code, message: error, workspaceId: activeWorkspaceId });
+      }
       return {
         ok: false,
-        error: typeof body.error === 'string' ? body.error : `Request failed (${res.status}).`,
-        code: typeof body.code === 'string' ? body.code : undefined,
+        error,
+        code,
         proposalFile: typeof body.proposalFile === 'string' ? body.proposalFile : undefined,
       };
     }

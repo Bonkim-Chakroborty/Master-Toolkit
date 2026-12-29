@@ -1,5 +1,5 @@
 import { useMemo, useRef, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, Globe, Upload } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Eraser, Globe, RotateCcw, Upload } from 'lucide-react';
 import { useI18n } from '../../../i18n/I18nContext';
 import { downloadCsv, downloadJson, downloadPdf, rowsToCsvString } from '../../../utils/exportEngine';
 import { fetchPublicValidatorUrl } from '../../../lib/supabase/trainingApi';
@@ -72,6 +72,26 @@ export function SitemapValidatorView() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={() => {
+              setXml(SAMPLE_XML);
+              setNote(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> {isBn ? 'স্যাম্পল রিসেট' : 'Reset'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setXml('');
+              setNote(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <Eraser className="w-3.5 h-3.5" /> {isBn ? 'মুছে ফেলুন' : 'Clear'}
+          </button>
+          <button
+            type="button"
             onClick={() => fileRef.current?.click()}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
           >
@@ -85,6 +105,7 @@ export function SitemapValidatorView() {
             onChange={async (e) => {
               const f = e.target.files?.[0];
               if (f) setXml(await f.text());
+              if (fileRef.current) fileRef.current.value = '';
             }}
           />
           <button
@@ -132,7 +153,7 @@ export function SitemapValidatorView() {
           disabled={loading}
           className="inline-flex items-center justify-center gap-1.5 h-9 px-4 rounded-lg bg-[#0F172A] text-white text-xs font-semibold cursor-pointer disabled:opacity-60"
         >
-          <Globe className="w-3.5 h-3.5" /> {loading ? 'Fetching...' : 'Fetch URL'}
+          <Globe className="w-3.5 h-3.5" /> {loading ? (isBn ? 'লোড হচ্ছে...' : 'Fetching...') : isBn ? 'URL ফেচ করুন' : 'Fetch URL'}
         </button>
       </div>
       {note && <div className="px-4 py-2 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0] text-xs">{note}</div>}
@@ -156,26 +177,26 @@ export function SitemapValidatorView() {
                 result.valid ? 'bg-emerald-50 text-emerald-700' : 'bg-red-50 text-red-700'
               }`}
             >
-              {result.valid ? 'Valid XML' : 'Errors Found'}
+              {result.valid ? (isBn ? 'সঠিক XML' : 'Valid XML') : isBn ? 'ত্রুটি পাওয়া গেছে' : 'Errors Found'}
             </span>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2 text-center">
             <div className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
               <p className="text-sm font-bold text-[#0F172A]">{result.type}</p>
-              <p className="text-[11px] text-[#64748B]">Root Type</p>
+              <p className="text-[11px] text-[#64748B]">{isBn ? 'রুট টাইপ' : 'Root Type'}</p>
             </div>
             <div className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
               <p className="text-sm font-bold text-[#0F172A]">{result.urlCount}</p>
-              <p className="text-[11px] text-[#64748B]">Entries</p>
+              <p className="text-[11px] text-[#64748B]">{isBn ? 'এন্ট্রি' : 'Entries'}</p>
             </div>
             <div className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
               <p className="text-sm font-bold text-[#0F172A]">{result.duplicateUrls.length}</p>
-              <p className="text-[11px] text-[#64748B]">Duplicates</p>
+              <p className="text-[11px] text-[#64748B]">{isBn ? 'ডুপ্লিকেট' : 'Duplicates'}</p>
             </div>
             <div className="p-2.5 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
-              <p className="text-sm font-bold text-[#0F172A]">{result.namespacePresent ? 'Yes' : 'No'}</p>
-              <p className="text-[11px] text-[#64748B]">Namespace</p>
+              <p className="text-sm font-bold text-[#0F172A]">{result.namespacePresent ? (isBn ? 'হ্যাঁ' : 'Yes') : isBn ? 'না' : 'No'}</p>
+              <p className="text-[11px] text-[#64748B]">{isBn ? 'নেমস্পেস' : 'Namespace'}</p>
             </div>
           </div>
 

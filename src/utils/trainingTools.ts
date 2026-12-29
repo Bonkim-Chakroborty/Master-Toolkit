@@ -238,18 +238,48 @@ export function computeMarksheets(
 // Certificate & Admit Card Unique ID Generators
 // =============================================================================
 
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
+
+function generateSecureToken(length = 10): string {
+  const bytes = new Uint8Array(length);
+  if (typeof globalThis.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    throw new Error('Cryptographically secure random generator is unavailable.');
+  }
+  let out = '';
+  for (let i = 0; i < length; i += 1) {
+    out += CODE_ALPHABET[bytes[i] % CODE_ALPHABET.length];
+  }
+  return out;
+}
+
 export function generateCertificateCode(prefix = 'CERT'): string {
   const cleanPrefix = prefix.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'CERT';
   const year = new Date().getFullYear();
-  const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
-  return `${cleanPrefix}-${year}-${rand}`;
+  return `${cleanPrefix}-${year}-${generateSecureToken(10)}`;
 }
 
 export function generateAdmitCode(prefix = 'ADM'): string {
   const cleanPrefix = prefix.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 6) || 'ADM';
   const year = new Date().getFullYear();
-  const rand = Math.random().toString(36).slice(2, 8).toUpperCase();
-  return `${cleanPrefix}-${year}-${rand}`;
+  return `${cleanPrefix}-${year}-${generateSecureToken(10)}`;
+}
+
+export function isUuid(value: string | null | undefined): boolean {
+  if (!value) return false;
+  return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value.trim());
+}
+
+export function isValidHttpUrl(raw: string): boolean {
+  const trimmed = raw.trim();
+  if (!trimmed) return true;
+  try {
+    const parsed = new URL(trimmed);
+    return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+  } catch {
+    return false;
+  }
 }
 
 export function calculateAttachmentProgress(

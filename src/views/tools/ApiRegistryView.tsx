@@ -17,6 +17,9 @@ const GROUPS: ReadonlyArray<{ id: 'all' | ApiGroup; labelEn: string; labelBn: st
   { id: 'auth', labelEn: 'Auth', labelBn: 'অথ' },
   { id: 'workspace', labelEn: 'Workspace', labelBn: 'ওয়ার্কস্পেস' },
   { id: 'ai', labelEn: 'AI', labelBn: 'এআই' },
+  { id: 'assessments', labelEn: 'Assessments', labelBn: 'মূল্যায়ন' },
+  { id: 'training', labelEn: 'Training', labelBn: 'ট্রেনিং' },
+  { id: 'validators', labelEn: 'Validators', labelBn: 'ভ্যালিডেটর' },
   { id: 'migrations', labelEn: 'Migrations', labelBn: 'মাইগ্রেশন' },
 ];
 

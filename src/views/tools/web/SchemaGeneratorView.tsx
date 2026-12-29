@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, CheckCircle2, Copy, Download, Info } from 'lucide-react';
+import { Check, CheckCircle2, Copy, Download, Info, RotateCcw } from 'lucide-react';
 import { useI18n } from '../../../i18n/I18nContext';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { downloadJson, downloadTxt } from '../../../utils/exportEngine';
@@ -120,7 +120,8 @@ export function SchemaGeneratorView() {
 
   const schemaObj = useMemo(() => buildSchemaJsonLd(schemaType, fields), [schemaType, fields]);
   const jsonText = useMemo(() => JSON.stringify(schemaObj, null, 2), [schemaObj]);
-  const scriptTag = `<script type="application/ld+json">\n${jsonText}\n</script>`;
+  const safeJsonForScript = useMemo(() => jsonText.replace(/</g, '\\u003c'), [jsonText]);
+  const scriptTag = `<script type="application/ld+json">\n${safeJsonForScript}\n</script>`;
 
   const syntaxValid = useMemo(() => {
     try {
@@ -149,7 +150,14 @@ export function SchemaGeneratorView() {
               : 'Generate JSON-LD across 14 Schema.org types using only your verified details (never fabricates ratings or reviews).'}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setFields({})}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> {isBn ? 'রিসেট' : 'Reset'}
+          </button>
           <button
             type="button"
             onClick={async () => {
@@ -228,10 +236,18 @@ export function SchemaGeneratorView() {
         <section className="lg:col-span-6 space-y-4">
           <div className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
             <div className="px-4 py-2.5 border-b border-[#E2E8F0] flex items-center justify-between bg-[#F8FAFC]">
-              <span className="text-xs font-semibold text-[#334155]">JSON-LD Output</span>
+              <span className="text-xs font-semibold text-[#334155]">
+                {isBn ? 'JSON-LD আউটপুট' : 'JSON-LD Output'}
+              </span>
               <span className="inline-flex items-center gap-1 text-xs font-semibold text-emerald-700">
                 <CheckCircle2 className="w-3.5 h-3.5" />
-                {syntaxValid ? 'Valid JSON Syntax' : 'Invalid JSON'}
+                {syntaxValid
+                  ? isBn
+                    ? 'সঠিক JSON সিনট্যাক্স'
+                    : 'Valid JSON Syntax'
+                  : isBn
+                    ? 'অবৈধ JSON'
+                    : 'Invalid JSON'}
               </span>
             </div>
             <pre className="p-4 bg-[#0F172A] text-emerald-300 font-mono text-xs leading-6 overflow-x-auto max-h-[380px]">

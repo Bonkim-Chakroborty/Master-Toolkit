@@ -63,3 +63,8 @@ export const aiUserRateLimiter = new SlidingWindowRateLimiter(15, 60_000);
 // 20 Supabase verification probes per minute per IP to prevent abuse on free tier
 export const verifyIpRateLimiter = new SlidingWindowRateLimiter(20, 60_000);
 
+// 20 remote validator fetch requests per minute per verified user
+export const validatorUserRateLimiter = new SlidingWindowRateLimiter(20, 60_000);
+
+// 30 public certificate verification lookups per minute per IP
+export const certVerifyIpRateLimiter = new SlidingWindowRateLimiter(30, 60_000);

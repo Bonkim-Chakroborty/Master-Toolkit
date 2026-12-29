@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   AlertTriangle,
   Check,
@@ -11,8 +11,11 @@ import {
   Save,
   Smartphone,
   Tablet,
+  Trash2,
 } from 'lucide-react';
 import { useI18n } from '../../../i18n/I18nContext';
+import { useAuth } from '../../../lib/auth/AuthContext';
+import { readScopedJsonStorage, writeScopedJsonStorage } from '../../../lib/workspace/activeWorkspace';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { downloadTxt } from '../../../utils/exportEngine';
 
@@ -27,10 +30,18 @@ interface SavedProject {
 
 const STORAGE_KEY = 'master_toolkit_live_preview_projects_v1';
 
-const TEMPLATES: Array<{ id: string; label: string; html: string; css: string; js: string }> = [
+const TEMPLATES: Array<{
+  id: string;
+  label: string;
+  labelBn: string;
+  html: string;
+  css: string;
+  js: string;
+}> = [
   {
     id: 'counter',
     label: 'Interactive Counter Card',
+    labelBn: 'ইন্টারেক্টিভ কাউন্টার কার্ড',
     html: `<main class="card">\n  <h1>Live Counter</h1>\n  <p id="count">0</p>\n  <button id="btn">Increment</button>\n</main>`,
     css: `body { font-family: system-ui, sans-serif; display: grid; place-items: center; min-height: 90vh; margin: 0; background: #f8fafc; }\n.card { background: #fff; border: 1px solid #e2e8f0; border-radius: 14px; padding: 28px 40px; text-align: center; }\n#count { font-size: 40px; font-weight: 700; color: #1d4ed8; margin: 10px 0; }\nbutton { background: #0f172a; color: #fff; border: 0; border-radius: 8px; padding: 10px 18px; cursor: pointer; }`,
     js: `let n = 0;\ndocument.getElementById('btn').addEventListener('click', () => {\n  n += 1;\n  document.getElementById('count').textContent = String(n);\n});`,
@@ -38,47 +49,28 @@ const TEMPLATES: Array<{ id: string; label: string; html: string; css: string; j
   {
     id: 'pricing',
     label: 'Responsive Pricing Grid',
+    labelBn: 'রেসপনসিভ প্রাইসিং গ্রিড',
     html: `<section class="grid">\n  <div class="tier"><h3>Starter</h3><p class="price">$19</p><span>Essential tools</span></div>\n  <div class="tier featured"><h3>Pro</h3><p class="price">$49</p><span>Full team suite</span></div>\n</section>`,
     css: `body { font-family: system-ui, sans-serif; margin: 0; padding: 24px; background: #f1f5f9; }\n.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 16px; }\n.tier { background: #fff; border: 1px solid #e2e8f0; border-radius: 12px; padding: 20px; }\n.featured { border-color: #1d4ed8; }\n.price { font-size: 28px; font-weight: 700; margin: 6px 0; color: #0f172a; }`,
     js: `console.log('Pricing template loaded');`,
   },
 ];
 
-function buildSandboxedDocument(html: string, css: string, js: string, nonce: string): string {
-  // Neutralize closing script tags in user JS to avoid breaking out of the inline script tag
-  const safeJs = js.replace(/<\/script>/gi, '<\\/script>');
-  return `<!DOCTYPE html>
-<html lang="en">
-<head>
-<meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data: https:; font-src data: https:;" />
-<style>${css}</style>
-</head>
-<body>
-${html}
-<script>
-(function () {
-  var CHANNEL = ${JSON.stringify(nonce)};
-  window.addEventListener('error', function (e) {
-    parent.postMessage({ channel: CHANNEL, kind: 'error', message: e.message || 'Runtime error' }, '*');
-  });
-  window.addEventListener('unhandledrejection', function (e) {
-    parent.postMessage({ channel: CHANNEL, kind: 'error', message: String(e.reason || 'Unhandled promise rejection') }, '*');
-  });
-  try {
-    ${safeJs}
-  } catch (err) {
-    parent.postMessage({ channel: CHANNEL, kind: 'error', message: err && err.message ? err.message : String(err) }, '*');
+function createChannelNonce(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `mt-sandbox-${crypto.randomUUID()}`;
   }
-})();
-</script>
-</body>
-</html>`;
+  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
+    const bytes = new Uint8Array(12);
+    crypto.getRandomValues(bytes);
+    return `mt-sandbox-${Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')}`;
+  }
+  return `mt-sandbox-${Date.now().toString(36)}`;
 }
 
 export function LiveCodePreviewView() {
   const { locale } = useI18n();
+  const { activeWorkspaceId } = useAuth();
   const isBn = locale === 'bn';
 
   const [html, setHtml] = useState(TEMPLATES[0].html);
@@ -88,37 +80,53 @@ export function LiveCodePreviewView() {
   const [viewport, setViewport] = useState<'desktop' | 'tablet' | 'mobile'>('desktop');
   const [runCount, setRunCount] = useState(1);
   const [errors, setErrors] = useState<string[]>([]);
-  const [projectName, setProjectName] = useState('My Sandbox Project');
-  const [savedProjects, setSavedProjects] = useState<SavedProject[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as SavedProject[]) : [];
-    } catch {
-      return [];
-    }
-  });
-  const [copied, setCopied] = useState(false);
-
-  const channelNonce = useMemo(() => `mt-sandbox-${Math.random().toString(36).slice(2, 10)}`, []);
-  const [srcDoc, setSrcDoc] = useState(() =>
-    buildSandboxedDocument(TEMPLATES[0].html, TEMPLATES[0].css, TEMPLATES[0].js, channelNonce)
+  const [projectName, setProjectName] = useState(isBn ? 'আমার স্যান্ডবক্স প্রজেক্ট' : 'My Sandbox Project');
+  const [savedProjects, setSavedProjects] = useState<SavedProject[]>(() =>
+    readScopedJsonStorage<SavedProject[]>(STORAGE_KEY, activeWorkspaceId, [])
   );
+  const [copied, setCopied] = useState(false);
+  const iframeRef = useRef<HTMLIFrameElement>(null);
+
+  useEffect(() => {
+    setSavedProjects(readScopedJsonStorage<SavedProject[]>(STORAGE_KEY, activeWorkspaceId, []));
+  }, [activeWorkspaceId]);
+
+  const channelNonce = useMemo(() => createChannelNonce(), []);
+  const [renderedPayload, setRenderedPayload] = useState(() => ({
+    html: TEMPLATES[0].html,
+    css: TEMPLATES[0].css,
+    js: TEMPLATES[0].js,
+  }));
 
   useEffect(() => {
     const onMessage = (event: MessageEvent) => {
+      if (event.source !== iframeRef.current?.contentWindow) return;
       if (!event.data || typeof event.data !== 'object') return;
       const payload = event.data as { channel?: string; kind?: string; message?: string };
+      if (payload.kind === 'mt-sandbox-ready') {
+        iframeRef.current?.contentWindow?.postMessage(
+          {
+            channel: channelNonce,
+            kind: 'render',
+            html: renderedPayload.html,
+            css: renderedPayload.css,
+            js: renderedPayload.js,
+          },
+          '*'
+        );
+        return;
+      }
       if (payload.channel === channelNonce && payload.kind === 'error' && payload.message) {
         setErrors((prev) => [...prev.slice(-4), payload.message!]);
       }
     };
     window.addEventListener('message', onMessage);
     return () => window.removeEventListener('message', onMessage);
-  }, [channelNonce]);
+  }, [channelNonce, renderedPayload]);
 
   const handleRun = () => {
     setErrors([]);
-    setSrcDoc(buildSandboxedDocument(html, css, js, channelNonce));
+    setRenderedPayload({ html, css, js });
     setRunCount((c) => c + 1);
   };
 
@@ -127,7 +135,11 @@ export function LiveCodePreviewView() {
     setCss(TEMPLATES[0].css);
     setJs(TEMPLATES[0].js);
     setErrors([]);
-    setSrcDoc(buildSandboxedDocument(TEMPLATES[0].html, TEMPLATES[0].css, TEMPLATES[0].js, channelNonce));
+    setRenderedPayload({
+      html: TEMPLATES[0].html,
+      css: TEMPLATES[0].css,
+      js: TEMPLATES[0].js,
+    });
     setRunCount((c) => c + 1);
   };
 
@@ -136,16 +148,23 @@ export function LiveCodePreviewView() {
     setCss('');
     setJs('');
     setErrors([]);
-    setSrcDoc(buildSandboxedDocument('', '', '', channelNonce));
+    setRenderedPayload({ html: '', css: '', js: '' });
+    setRunCount((c) => c + 1);
   };
 
-  const combinedExport = `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8" />\n<meta name="viewport" content="width=device-width, initial-scale=1.0" />\n<style>\n${css}\n</style>\n</head>\n<body>\n${html}\n<script>\n${js}\n</script>\n</body>\n</html>`;
+  const safeExportJs = js.replace(/<\/script>/gi, '<\\/script>');
+  const combinedExport = `<!DOCTYPE html>\n<html lang="en">\n<head>\n<meta charset="UTF-8" />\n<meta name="viewport" content="width=device-width, initial-scale=1.0" />\n<style>\n${css}\n</style>\n</head>\n<body>\n${html}\n<script>\n${safeExportJs}\n</script>\n</body>\n</html>`;
+
+  const persistProjects = (next: SavedProject[]) => {
+    setSavedProjects(next);
+    writeScopedJsonStorage(STORAGE_KEY, activeWorkspaceId, next);
+  };
 
   const handleSave = () => {
     const next: SavedProject[] = [
       {
         id: `proj-${Date.now()}`,
-        name: projectName.trim() || 'Untitled Project',
+        name: projectName.trim() || (isBn ? 'শিরোনামহীন প্রজেক্ট' : 'Untitled Project'),
         html,
         css,
         js,
@@ -153,12 +172,11 @@ export function LiveCodePreviewView() {
       },
       ...savedProjects,
     ].slice(0, 20);
-    setSavedProjects(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore quota
-    }
+    persistProjects(next);
+  };
+
+  const handleDeleteProject = (id: string) => {
+    persistProjects(savedProjects.filter((p) => p.id !== id));
   };
 
   const viewportWidth =
@@ -237,12 +255,12 @@ export function LiveCodePreviewView() {
               setCss(tpl.css);
               setJs(tpl.js);
               setErrors([]);
-              setSrcDoc(buildSandboxedDocument(tpl.html, tpl.css, tpl.js, channelNonce));
+              setRenderedPayload({ html: tpl.html, css: tpl.css, js: tpl.js });
               setRunCount((c) => c + 1);
             }}
             className="px-2.5 py-1 rounded-md border border-[#E2E8F0] bg-white text-xs font-medium text-[#334155] hover:border-[#93C5FD] cursor-pointer"
           >
-            {tpl.label}
+            {isBn ? tpl.labelBn : tpl.label}
           </button>
         ))}
         <div className="ml-auto flex items-center gap-2">
@@ -250,7 +268,7 @@ export function LiveCodePreviewView() {
             value={projectName}
             onChange={(e) => setProjectName(e.target.value)}
             className="h-8 px-2.5 rounded-lg border border-[#E2E8F0] text-xs w-44 bg-white"
-            placeholder="Project name"
+            placeholder={isBn ? 'প্রজেক্টের নাম' : 'Project name'}
           />
           <button
             type="button"
@@ -302,9 +320,9 @@ export function LiveCodePreviewView() {
             </span>
             <div className="flex items-center gap-1">
               {[
-                { id: 'desktop', icon: Monitor, label: 'Desktop' },
-                { id: 'tablet', icon: Tablet, label: 'Tablet' },
-                { id: 'mobile', icon: Smartphone, label: 'Mobile' },
+                { id: 'desktop', icon: Monitor, label: isBn ? 'ডেস্কটপ' : 'Desktop' },
+                { id: 'tablet', icon: Tablet, label: isBn ? 'ট্যাবলেট' : 'Tablet' },
+                { id: 'mobile', icon: Smartphone, label: isBn ? 'মোবাইল' : 'Mobile' },
               ].map((v) => {
                 const Icon = v.icon;
                 return (
@@ -327,11 +345,12 @@ export function LiveCodePreviewView() {
           </div>
           <div className="flex-1 bg-slate-100 p-3 flex justify-center overflow-auto min-h-[360px]">
             <iframe
+              ref={iframeRef}
               key={runCount}
               title="Sandboxed Code Preview"
               sandbox="allow-scripts"
               referrerPolicy="no-referrer"
-              srcDoc={srcDoc}
+              src="/api/sandbox-frame"
               style={{ width: viewportWidth, maxWidth: '100%' }}
               className="bg-white border border-[#CBD5E1] rounded-lg min-h-[340px]"
             />
@@ -355,22 +374,34 @@ export function LiveCodePreviewView() {
           </h2>
           <div className="flex flex-wrap gap-2">
             {savedProjects.map((p) => (
-              <button
+              <div
                 key={p.id}
-                type="button"
-                onClick={() => {
-                  setProjectName(p.name);
-                  setHtml(p.html);
-                  setCss(p.css);
-                  setJs(p.js);
-                  setErrors([]);
-                  setSrcDoc(buildSandboxedDocument(p.html, p.css, p.js, channelNonce));
-                  setRunCount((c) => c + 1);
-                }}
-                className="px-3 py-1.5 rounded-lg border border-[#E2E8F0] text-xs font-medium hover:border-[#93C5FD] cursor-pointer"
+                className="inline-flex items-center rounded-lg border border-[#E2E8F0] overflow-hidden"
               >
-                {p.name} · <span className="text-[#94A3B8]">{p.updatedAt}</span>
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setProjectName(p.name);
+                    setHtml(p.html);
+                    setCss(p.css);
+                    setJs(p.js);
+                    setErrors([]);
+                    setRenderedPayload({ html: p.html, css: p.css, js: p.js });
+                    setRunCount((c) => c + 1);
+                  }}
+                  className="px-3 py-1.5 text-xs font-medium hover:bg-[#F8FAFC] cursor-pointer"
+                >
+                  {p.name} · <span className="text-[#94A3B8]">{p.updatedAt}</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleDeleteProject(p.id)}
+                  aria-label={isBn ? `${p.name} মুছুন` : `Delete ${p.name}`}
+                  className="px-2 py-1.5 border-l border-[#E2E8F0] text-red-600 hover:bg-red-50 cursor-pointer"
+                >
+                  <Trash2 className="w-3.5 h-3.5" />
+                </button>
+              </div>
             ))}
           </div>
         </section>

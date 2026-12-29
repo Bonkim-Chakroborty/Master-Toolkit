@@ -3,6 +3,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { describe, it } from 'node:test';
 import { isBlockedIpAddress } from '../../server/routes/validatorRoutes.ts';
+import { createApp } from '../../server/app.ts';
 import {
   BUILT_IN_SNIPPETS,
   SCHEMA_TYPES,
@@ -28,6 +29,8 @@ import {
   detectDuplicateAttendance,
   generateAdmitCode,
   generateCertificateCode,
+  isUuid,
+  isValidHttpUrl,
 } from './trainingTools.ts';
 import { en } from '../i18n/en.ts';
 import { bn } from '../i18n/bn.ts';
@@ -164,6 +167,10 @@ describe('SSRF Guard for Validator Fetch Route', () => {
       '0.0.0.0',
       '::1',
       '::ffff:127.0.0.1',
+      '::ffff:7f00:1',
+      '0:0:0:0:0:ffff:7f00:1',
+      '64:ff9b::7f00:1',
+      '2002:7f00:1::',
       'fc00::1',
       'fe80::1',
     ];
@@ -288,7 +295,7 @@ describe('Bilingual Nav Keys, Registry Coverage & Proposal 007 Static SQL Securi
     }
   });
 
-  it('verifies SQL Proposal 007 static safety invariants', () => {
+  it('verifies SQL Proposal 007 static safety invariants and audit hardening', () => {
     const p = path.resolve(process.cwd(), 'supabase/proposals/007_training_operations_proposal.sql');
     assert.ok(fs.existsSync(p));
     const sql = fs.readFileSync(p, 'utf8');
@@ -296,8 +303,125 @@ describe('Bilingual Nav Keys, Registry Coverage & Proposal 007 Static SQL Securi
     assert.match(noComments, /^\s*begin\s*;/im);
     assert.match(noComments, /commit\s*;\s*$/im);
     assert.equal((noComments.match(/\$\$/g) ?? []).length % 2, 0);
+
+    // Balanced parentheses across uncommented SQL
+    let parenDepth = 0;
+    for (const ch of noComments) {
+      if (ch === '(') parenDepth += 1;
+      else if (ch === ')') parenDepth -= 1;
+      assert.ok(parenDepth >= 0, 'Unmatched closing parenthesis in Proposal 007');
+    }
+    assert.equal(parenDepth, 0, 'Unclosed parenthesis in Proposal 007');
+
+    // Audit hardening invariants
     assert.match(noComments, /set\s+search_path\s*=\s*public,\s*pg_temp/i);
+    assert.doesNotMatch(noComments, /set\s+search_path\s*=\s*public\s*(?!,)/i, 'All functions must include pg_temp in search_path');
+    assert.match(noComments, /is_workspace_member\(workspace_id\)/i);
+    assert.match(noComments, /results_released/i);
+    assert.match(noComments, /chk_training_marks_exclusive_flags/i);
+    assert.match(noComments, /chk_training_marks_null_when_flagged/i);
+    assert.match(noComments, /idx_training_certificates_code_ci/i);
+    assert.match(noComments, /idx_training_admit_cards_code_ci/i);
+    assert.match(noComments, /idx_training_attendance_unique_ci/i);
+    assert.match(sql, /safe_training_path_uuid/i);
+    assert.doesNotMatch(sql, /training_attachment_logs/i, 'Nonexistent table name must not appear');
     assert.doesNotMatch(noComments, /drop\s+table|truncate|delete\s+from|service_role/i);
     assert.doesNotMatch(sql, /eyJ[A-Za-z0-9_-]{20,}|sb_secret_|sbp_|sk-[A-Za-z0-9]{10,}/);
+  });
+
+  it('validates CSPRNG certificate/admit codes, UUID helper, and http(s) URL guard', () => {
+    const certCodes = new Set<string>();
+    const admitCodes = new Set<string>();
+    for (let i = 0; i < 50; i += 1) {
+      const c = generateCertificateCode('MT');
+      const a = generateAdmitCode('EX');
+      assert.match(c, /^MT-\d{4}-[A-HJ-NP-Z2-9]{10}$/);
+      assert.match(a, /^EX-\d{4}-[A-HJ-NP-Z2-9]{10}$/);
+      certCodes.add(c);
+      admitCodes.add(a);
+    }
+    assert.equal(certCodes.size, 50);
+    assert.equal(admitCodes.size, 50);
+
+    assert.equal(isUuid('550e8400-e29b-41d4-a716-446655440000'), true);
+    assert.equal(isUuid('stu-12345'), false);
+    assert.equal(isUuid(''), false);
+
+    assert.equal(isValidHttpUrl('https://example.com/file.pdf'), true);
+    assert.equal(isValidHttpUrl('http://example.com/work'), true);
+    assert.equal(isValidHttpUrl('javascript:alert(1)'), false);
+    assert.equal(isValidHttpUrl('data:text/html,<script>alert(1)</script>'), false);
+    assert.equal(isValidHttpUrl('not a url'), false);
+  });
+
+  it('ensures hardened Express endpoints fail closed without JWT and reject short verify codes', async () => {
+    const app = createApp();
+    const server = await new Promise<import('node:http').Server>((resolve) => {
+      const s = app.listen(0, '127.0.0.1', () => resolve(s));
+    });
+    try {
+      const addr = server.address();
+      assert.ok(addr && typeof addr === 'object');
+      const base = `http://127.0.0.1:${addr.port}`;
+      const dummyId = '550e8400-e29b-41d4-a716-446655440000';
+
+      const resubmitRes = await fetch(`${base}/api/training/homework/${dummyId}/resubmit`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ content: 'Updated work' }),
+      });
+      assert.ok([401, 503].includes(resubmitRes.status), `Expected 401/503, got ${resubmitRes.status}`);
+
+      const certStatusRes = await fetch(`${base}/api/training/certificates/${dummyId}/status`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ status: 'revoked' }),
+      });
+      assert.ok([401, 503].includes(certStatusRes.status), `Expected 401/503, got ${certStatusRes.status}`);
+
+      const releaseRes = await fetch(`${base}/api/training/exams/${dummyId}/release`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ resultsReleased: true }),
+      });
+      assert.ok([401, 503].includes(releaseRes.status), `Expected 401/503, got ${releaseRes.status}`);
+
+      const verifyShortRes = await fetch(`${base}/api/training/certificates/verify/short`);
+      assert.equal(verifyShortRes.status, 400);
+      const verifyJson = (await verifyShortRes.json()) as { code?: string };
+      assert.equal(verifyJson.code, 'VALIDATION_ERROR');
+
+      const fetchUrlRes = await fetch(`${base}/api/validators/fetch-url`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ url: 'https://example.com/robots.txt', kind: 'robots' }),
+      });
+      assert.ok([401, 503].includes(fetchUrlRes.status), `Expected 401/503, got ${fetchUrlRes.status}`);
+
+      const sandboxRes = await fetch(`${base}/api/sandbox-frame`);
+      assert.equal(sandboxRes.status, 200);
+      assert.match(sandboxRes.headers.get('content-type') ?? '', /text\/html/i);
+      const sandboxCsp = sandboxRes.headers.get('content-security-policy') ?? '';
+      assert.match(sandboxCsp, /default-src 'none'/);
+      assert.match(sandboxCsp, /connect-src 'none'/);
+      assert.match(sandboxCsp, /script-src 'unsafe-inline'/);
+      assert.match(sandboxCsp, /frame-ancestors 'self'/);
+      assert.match(sandboxCsp, /base-uri 'none'/);
+      assert.match(sandboxCsp, /form-action 'none'/);
+      const sandboxHtml = await sandboxRes.text();
+      assert.match(sandboxHtml, /mt-sandbox-ready/);
+
+      const vercelCfg = JSON.parse(fs.readFileSync(path.resolve(process.cwd(), 'vercel.json'), 'utf8')) as {
+        headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
+      };
+      const parentRule = vercelCfg.headers.find((h) => h.source.includes('?!api/sandbox-frame'));
+      const sandboxRule = vercelCfg.headers.find((h) => h.source === '/api/sandbox-frame');
+      assert.ok(parentRule, 'Strict parent CSP rule must exclude /api/sandbox-frame');
+      assert.ok(sandboxRule, 'Dedicated /api/sandbox-frame header rule must exist');
+      const parentCsp = parentRule.headers.find((h) => h.key === 'Content-Security-Policy')?.value ?? '';
+      assert.match(parentCsp, /script-src 'self'/);
+    } finally {
+      await new Promise<void>((resolve) => server.close(() => resolve()));
+    }
   });
 });

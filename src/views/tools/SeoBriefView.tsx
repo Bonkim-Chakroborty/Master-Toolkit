@@ -18,6 +18,12 @@ import {
   saveWorkspaceArtifact,
   type WorkspaceArtifactRow,
 } from '../../lib/supabase/artifacts';
+import {
+  buildWorkspaceHeaders,
+  getActiveWorkspaceId,
+  isWorkspaceForbiddenResponse,
+  notifyWorkspaceForbidden,
+} from '../../lib/workspace/activeWorkspace';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { readJsonStorage, removeStorageKey, writeJsonStorage } from '../../utils/storage';
 import { ExportToolbar } from '../../components/export/ExportToolbar';
@@ -289,12 +295,10 @@ export function SeoBriefView({
 
     setAiBusy(mode === 'seo_keywords' ? 'keywords' : 'brief');
     try {
+      const activeWsId = getActiveWorkspaceId();
       const res = await fetch('/api/ai/generate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: buildWorkspaceHeaders(token, activeWsId),
         body: JSON.stringify({
           mode,
           product: state.topic.trim(),
@@ -309,9 +313,13 @@ export function SeoBriefView({
       });
       const json = (await res.json()) as {
         error?: string;
+        code?: string;
         items?: Array<Record<string, unknown>>;
       };
       if (!res.ok || !Array.isArray(json.items)) {
+        if (isWorkspaceForbiddenResponse(res.status, json.code)) {
+          notifyWorkspaceForbidden({ code: json.code, message: json.error, workspaceId: activeWsId });
+        }
         setAiStatus({
           tone: 'err',
           text:

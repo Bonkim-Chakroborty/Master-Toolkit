@@ -2,6 +2,8 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import {
   ALL_WORKSPACE_ROLES,
+  isPrivilegedWorkspaceRole,
+  PRIVILEGED_ROLES,
 } from '../../src/utils/rolePolicy.ts';
 import {
   applyManualGrades,
@@ -126,9 +128,7 @@ function sendMigrationMissing(res: Response): void {
   });
 }
 
-function isTrainerRole(role: string): boolean {
-  return role === 'super_admin' || role === 'admin_trainer';
-}
+const isTrainerRole = isPrivilegedWorkspaceRole;
 
 function rowToQuizRecord(
   row: Record<string, unknown>,
@@ -329,7 +329,7 @@ export function createAssessmentRouter(): Router {
    */
   router.post(
     '/quizzes',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;
@@ -774,7 +774,7 @@ export function createAssessmentRouter(): Router {
    */
   router.patch(
     '/submissions/:submissionId/grade',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;
@@ -920,7 +920,7 @@ export function createAssessmentRouter(): Router {
    */
   router.patch(
     '/quizzes/:quizId',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;
@@ -1116,7 +1116,7 @@ export function createAssessmentRouter(): Router {
    */
   router.post(
     '/quizzes/:quizId/duplicate',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;
@@ -1251,7 +1251,7 @@ export function createAssessmentRouter(): Router {
    */
   router.delete(
     '/quizzes/:quizId',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;

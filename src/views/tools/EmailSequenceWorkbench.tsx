@@ -3,6 +3,12 @@ import { Check, Copy, Lock, Plus, RotateCcw, Sparkles, Trash2 } from 'lucide-rea
 import { useAuth } from '../../lib/auth/AuthContext';
 import { useI18n } from '../../i18n/I18nContext';
 import { getActiveSessionAccessToken } from '../../lib/supabase/artifacts';
+import {
+  buildWorkspaceHeaders,
+  getActiveWorkspaceId,
+  isWorkspaceForbiddenResponse,
+  notifyWorkspaceForbidden,
+} from '../../lib/workspace/activeWorkspace';
 import { analyzeEmailSubject } from '../../utils/toolkitHelpers';
 import { copyTextToClipboard } from '../../utils/clipboard';
 import { rowsToCsvString, type StructuredReport } from '../../utils/exportEngine';
@@ -96,12 +102,10 @@ export function EmailSequenceWorkbench({ onOpenAuthModal }: EmailSequenceWorkben
     }
     setAiBusy(true);
     try {
+      const activeWsId = getActiveWorkspaceId();
       const res = await fetch('/api/ai/generate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: buildWorkspaceHeaders(token, activeWsId),
         body: JSON.stringify({
           mode: 'email_sequence',
           product: aiTopic.trim(),
@@ -114,9 +118,13 @@ export function EmailSequenceWorkbench({ onOpenAuthModal }: EmailSequenceWorkben
       });
       const json = (await res.json()) as {
         error?: string;
+        code?: string;
         items?: Array<Record<string, unknown>>;
       };
       if (!res.ok || !Array.isArray(json.items)) {
+        if (isWorkspaceForbiddenResponse(res.status, json.code)) {
+          notifyWorkspaceForbidden({ code: json.code, message: json.error, workspaceId: activeWsId });
+        }
         setAiFeedback({
           tone: 'err',
           text:

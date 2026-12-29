@@ -1,7 +1,9 @@
-import { useMemo, useState } from 'react';
-import { Download, Save, Trash2 } from 'lucide-react';
+import { useEffect, useMemo, useState } from 'react';
+import { Download, RotateCcw, Save, Trash2 } from 'lucide-react';
 import { useI18n } from '../../../i18n/I18nContext';
-import { downloadJson, downloadPdf } from '../../../utils/exportEngine';
+import { useAuth } from '../../../lib/auth/AuthContext';
+import { readScopedJsonStorage, writeScopedJsonStorage } from '../../../lib/workspace/activeWorkspace';
+import { downloadCsv, downloadJson, downloadPdf, reportToCsvString } from '../../../utils/exportEngine';
 import {
   buildAuditStructuredReport,
   calculateWeightedAuditScore,
@@ -22,19 +24,19 @@ const STORAGE_KEY = 'master_toolkit_cro_audits_v1';
 
 export function LandingPageCroView() {
   const { locale } = useI18n();
+  const { activeWorkspaceId } = useAuth();
   const isBn = locale === 'bn';
 
   const [url, setUrl] = useState('');
   const [states, setStates] = useState<Record<string, CheckState>>({});
   const [notes, setNotes] = useState('');
-  const [saved, setSaved] = useState<SavedCroAudit[]>(() => {
-    try {
-      const raw = localStorage.getItem(STORAGE_KEY);
-      return raw ? (JSON.parse(raw) as SavedCroAudit[]) : [];
-    } catch {
-      return [];
-    }
-  });
+  const [saved, setSaved] = useState<SavedCroAudit[]>(() =>
+    readScopedJsonStorage<SavedCroAudit[]>(STORAGE_KEY, activeWorkspaceId, [])
+  );
+
+  useEffect(() => {
+    setSaved(readScopedJsonStorage<SavedCroAudit[]>(STORAGE_KEY, activeWorkspaceId, []));
+  }, [activeWorkspaceId]);
 
   const score = useMemo(() => calculateWeightedAuditScore(LANDING_PAGE_CRO_ITEMS, states), [states]);
 
@@ -54,17 +56,13 @@ export function LandingPageCroView() {
 
   const persist = (next: SavedCroAudit[]) => {
     setSaved(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage quota
-    }
+    writeScopedJsonStorage(STORAGE_KEY, activeWorkspaceId, next);
   };
 
   const handleSave = () => {
     const rec: SavedCroAudit = {
       id: `cro-${Date.now()}`,
-      url: url.trim() || 'Untitled Landing Page',
+      url: url.trim() || (isBn ? 'শিরোনামহীন ল্যান্ডিং পেজ' : 'Untitled Landing Page'),
       states,
       notes,
       scorePercent: score.scorePercent,
@@ -92,10 +90,28 @@ export function LandingPageCroView() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
+            onClick={() => {
+              setUrl('');
+              setStates({});
+              setNotes('');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> {isBn ? 'রিসেট' : 'Reset'}
+          </button>
+          <button
+            type="button"
             onClick={handleSave}
             className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg bg-[#0F172A] text-white text-xs font-semibold cursor-pointer"
           >
             <Save className="w-3.5 h-3.5" /> {isBn ? 'অডিট সংরক্ষণ' : 'Save Audit'}
+          </button>
+          <button
+            type="button"
+            onClick={() => downloadCsv('landing-page-cro-audit.csv', reportToCsvString(report))}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" /> CSV
           </button>
           <button
             type="button"

@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { AlertTriangle, CheckCircle2, Download, Globe, Info } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Download, Eraser, Globe, Info, RotateCcw } from 'lucide-react';
 import { useI18n } from '../../../i18n/I18nContext';
 import { downloadJson, downloadTxt } from '../../../utils/exportEngine';
 import { fetchPublicValidatorUrl } from '../../../lib/supabase/trainingApi';
@@ -50,7 +50,27 @@ export function RobotsValidatorView() {
               : 'Validate directives, detect conflicting Allow/Disallow rules, and download a clean robots.txt.'}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setContent(SAMPLE_ROBOTS);
+              setFetchNote(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> {isBn ? 'স্যাম্পল রিসেট' : 'Reset'}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              setContent('');
+              setFetchNote(null);
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <Eraser className="w-3.5 h-3.5" /> {isBn ? 'মুছে ফেলুন' : 'Clear'}
+          </button>
           <button
             type="button"
             onClick={() => downloadTxt('robots.txt', content)}
@@ -130,11 +150,11 @@ export function RobotsValidatorView() {
             </div>
             <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
               <p className="text-lg font-bold text-[#0F172A]">{report.userAgents.length}</p>
-              <p className="text-[11px] text-[#64748B]">User-agents</p>
+              <p className="text-[11px] text-[#64748B]">{isBn ? 'ইউজার-এজেন্ট' : 'User-agents'}</p>
             </div>
             <div className="p-3 rounded-lg bg-[#F8FAFC] border border-[#E2E8F0]">
               <p className="text-lg font-bold text-[#0F172A]">{report.sitemaps.length}</p>
-              <p className="text-[11px] text-[#64748B]">Sitemaps</p>
+              <p className="text-[11px] text-[#64748B]">{isBn ? 'সাইটম্যাপ' : 'Sitemaps'}</p>
             </div>
           </div>
 
@@ -162,7 +182,7 @@ export function RobotsValidatorView() {
                     <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
                   )}
                   <span>
-                    <strong>Line {issue.line}:</strong> {issue.message}
+                    <strong>{isBn ? `লাইন ${issue.line}:` : `Line ${issue.line}:`}</strong> {issue.message}
                   </span>
                 </div>
               ))

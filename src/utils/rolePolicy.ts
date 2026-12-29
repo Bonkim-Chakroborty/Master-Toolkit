@@ -1,12 +1,7 @@
-import { ROLE_DEFINITIONS } from '../config/roles.ts';
+import { ROLE_DEFINITIONS, ROLE_ORDER } from '../config/roles.ts';
 import type { UserRole } from '../types/auth.ts';
 
-export const ALL_WORKSPACE_ROLES: readonly UserRole[] = [
-  'super_admin',
-  'admin_trainer',
-  'team_member',
-  'student_viewer',
-] as const;
+export const ALL_WORKSPACE_ROLES: readonly UserRole[] = ROLE_ORDER;
 
 export const PUBLIC_ACCOUNT_TYPES = ['team_member', 'student_viewer'] as const;
 export type PublicAccountType = (typeof PUBLIC_ACCOUNT_TYPES)[number];
@@ -38,6 +33,10 @@ export function isValidWorkspaceRole(value: unknown): value is UserRole {
     value === 'team_member' ||
     value === 'student_viewer'
   );
+}
+
+export function isPrivilegedWorkspaceRole(value: unknown): boolean {
+  return isValidWorkspaceRole(value) && PRIVILEGED_ROLES.includes(value);
 }
 
 /**

@@ -1,4 +1,10 @@
 import { getActiveSessionAccessToken } from './artifacts';
+import {
+  buildWorkspaceHeaders,
+  getActiveWorkspaceId,
+  isWorkspaceForbiddenResponse,
+  notifyWorkspaceForbidden,
+} from '../workspace/activeWorkspace';
 
 export interface ApiResult<T> {
   ok: boolean;
@@ -21,20 +27,23 @@ export async function callApi<T>(
     };
   }
   try {
+    const activeWorkspaceId = getActiveWorkspaceId();
     const res = await fetch(path, {
       method: options.method ?? 'GET',
-      headers: {
-        'Content-Type': 'application/json',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+      headers: buildWorkspaceHeaders(token, activeWorkspaceId),
       body: options.body !== undefined ? JSON.stringify(options.body) : undefined,
     });
     const json = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
+      const code = typeof json.code === 'string' ? json.code : undefined;
+      const error = String(json.error ?? `Request failed (${res.status}).`);
+      if (isWorkspaceForbiddenResponse(res.status, code)) {
+        notifyWorkspaceForbidden({ code, message: error, workspaceId: activeWorkspaceId });
+      }
       return {
         ok: false,
-        error: String(json.error ?? `Request failed (${res.status}).`),
-        code: typeof json.code === 'string' ? json.code : undefined,
+        error,
+        code,
         proposalFile: typeof json.proposalFile === 'string' ? json.proposalFile : undefined,
       };
     }

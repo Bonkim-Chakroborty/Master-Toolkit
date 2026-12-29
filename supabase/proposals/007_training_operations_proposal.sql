@@ -5,76 +5,83 @@
 -- IMPORTANT:
 --   This file is a REVIEWABLE, PURELY ADDITIVE SQL PROPOSAL ONLY.
 --   It has NOT been executed against any database.
---   Do NOT execute automatically. Review in the Supabase SQL Editor on a
---   staging project first after Phase 1 (001) is verified.
+--   Requires PostgreSQL 15+ (uses ON DELETE SET NULL (column) syntax; compatible
+--   with Supabase PostgreSQL 17.x).
+--   Do NOT execute automatically. Review and test on a staging project first
+--   after Phase 1 (001) and Phase 2 (002) migrations are verified.
 --
--- Covers persistence for the 7 Basic Computer & Training management tools:
+-- Covers persistence for the 7 Basic Computer & Training management tools
+-- (11 tables total; Industrial Attachment logs are stored as bounded JSONB on
+-- public.training_attachment_projects.logs):
 --   1. public.training_batches                (Batch & Cohort Manager)
 --   2. public.training_students               (Shared learner directory per batch)
---   3. public.training_attendance             (Attendance Tracker, duplicate-safe)
+--   3. public.training_attendance             (Attendance Tracker, case-insensitive duplicate-safe)
 --   4. public.training_homework               (Homework assignments)
 --   5. public.training_homework_submissions   (Student submissions & trainer review)
 --   6. public.training_certificates           (Certificate Generator + verification RPC)
---   7. public.training_exams                  (Admit Card & Marksheet exams)
+--   7. public.training_exams                  (Admit Card & Marksheet exams + results_released gate)
 --   8. public.training_exam_subjects          (Subjects & max marks per exam)
 --   9. public.training_admit_cards            (Unique admit cards per student/exam)
 --  10. public.training_marks                  (Subject marks, absent/incomplete flags)
---  11. public.training_attachment_projects    (Industrial Attachment projects)
---  12. public.training_attachment_logs        (Daily/weekly work logs & feedback)
+--  11. public.training_attachment_projects    (Industrial Attachment projects + bounded JSONB logs)
 --
 -- Security & compatibility guarantees:
 --   - Transaction-safe (begin; ... commit;).
---   - Purely additive; does NOT alter Phase 1 (001), Phase 2 (002), 003, 004,
---     005, or 006 tables, roles, or RLS policies.
+--   - Purely additive & idempotent; does NOT alter Phase 1 (001), Phase 2 (002),
+--     003, 004, 005, or 006 tables, roles, or RLS policies.
 --   - Uses existing Phase 1 helpers:
 --       public.is_workspace_member(uuid)
 --       public.has_workspace_role(uuid, public.workspace_role[])
---   - Composite foreign keys enforce workspace_id consistency across every
---     child table (prevents cross-workspace linking via forged IDs).
+--   - EVERY student/owner SELECT and UPDATE RLS policy requires current
+--     public.is_workspace_member(workspace_id) so removed/cross-workspace users
+--     cannot retain access even via direct PostgREST queries.
+--   - Composite foreign keys + trigger checks enforce workspace_id and batch_id
+--     consistency across child tables.
 --   - Least-privilege grants: revokes all from anon, public, authenticated
 --     before granting strictly required actions/columns.
---   - Trigger guards enforce auth.uid(), server timestamps, immutable keys,
---     and marks <= max_marks.
+--   - Consistent `set search_path = public, pg_temp` on all functions/triggers.
+--   - Student result privacy: training_exams.results_released defaults to false;
+--     students cannot view marks until released by a trainer.
 --   - Safe SECURITY DEFINER RPC verify_certificate_by_code(text) exposes ONLY
---     non-sensitive verification details (never emails or private IDs).
---   - Optional Supabase Storage bucket & policies are documented at the bottom
---     as commented-out SQL for manual review only.
+--     non-sensitive verification details (never emails or internal IDs).
+--   - Hardened optional Storage bucket & policies are documented at the bottom
+--     as commented-out SQL (NOT enabled automatically).
+--
+-- Pre-migration READ-ONLY DIAGNOSTICS (run manually ONLY if tables exist):
+--   -- 1. Duplicate case-insensitive attendance session labels:
+--   -- SELECT workspace_id, batch_id, student_id, attendance_date, lower(btrim(session_label)), count(*)
+--   -- FROM public.training_attendance
+--   -- GROUP BY 1,2,3,4,5 HAVING count(*) > 1;
+--   --
+--   -- 2. Duplicate case-insensitive certificate codes:
+--   -- SELECT upper(btrim(certificate_code)), count(*) FROM public.training_certificates
+--   -- GROUP BY 1 HAVING count(*) > 1;
+--   --
+--   -- 3. Duplicate case-insensitive admit codes:
+--   -- SELECT upper(btrim(admit_code)), count(*) FROM public.training_admit_cards
+--   -- GROUP BY 1 HAVING count(*) > 1;
+--   --
+--   -- 4. Conflicting absent/incomplete/obtained marks rows:
+--   -- SELECT id, exam_id, subject_id, student_id, obtained_marks, is_absent, is_incomplete
+--   -- FROM public.training_marks
+--   -- WHERE (is_absent AND is_incomplete) OR ((is_absent OR is_incomplete) AND obtained_marks IS NOT NULL);
+--   --
+--   -- 5. Cross-batch attendance mismatches:
+--   -- SELECT a.id, a.batch_id AS attendance_batch, s.batch_id AS student_batch
+--   -- FROM public.training_attendance a
+--   -- JOIN public.training_students s ON s.id = a.student_id AND s.workspace_id = a.workspace_id
+--   -- WHERE s.batch_id IS NOT NULL AND s.batch_id <> a.batch_id;
 -- =============================================================================
 
 begin;
 
 -- -----------------------------------------------------------------------------
--- 1. Training Batches / Cohorts
+-- Shared Immutable Key & Timestamp Trigger Function
 -- -----------------------------------------------------------------------------
-create table if not exists public.training_batches (
-  id uuid primary key default gen_random_uuid(),
-  workspace_id uuid not null references public.workspaces(id) on delete cascade,
-  code text not null check (char_length(btrim(code)) between 2 and 40),
-  name text not null check (char_length(btrim(name)) between 2 and 140),
-  course_title text not null check (char_length(btrim(course_title)) between 2 and 160),
-  trainer_id uuid references public.profiles(id) on delete set null,
-  status text not null default 'upcoming' check (
-    status in ('upcoming', 'active', 'completed', 'archived')
-  ),
-  capacity integer not null default 30 check (capacity between 1 and 500),
-  start_date date,
-  end_date date,
-  notes text not null default '' check (char_length(notes) <= 2000),
-  created_by uuid not null references public.profiles(id) on delete restrict,
-  created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now(),
-  check (end_date is null or start_date is null or end_date >= start_date),
-  unique (workspace_id, code),
-  constraint uq_training_batches_id_workspace unique (id, workspace_id)
-);
-
-create index if not exists idx_training_batches_workspace_status
-  on public.training_batches (workspace_id, status, created_at desc);
-
 create or replace function public.protect_and_timestamp_training_row()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   if auth.uid() is null then
@@ -108,6 +115,34 @@ $$;
 
 revoke all on function public.protect_and_timestamp_training_row() from public, anon;
 grant execute on function public.protect_and_timestamp_training_row() to authenticated;
+
+-- -----------------------------------------------------------------------------
+-- 1. Training Batches / Cohorts
+-- -----------------------------------------------------------------------------
+create table if not exists public.training_batches (
+  id uuid primary key default gen_random_uuid(),
+  workspace_id uuid not null references public.workspaces(id) on delete cascade,
+  code text not null check (char_length(btrim(code)) between 2 and 40),
+  name text not null check (char_length(btrim(name)) between 2 and 140),
+  course_title text not null check (char_length(btrim(course_title)) between 2 and 160),
+  trainer_id uuid references public.profiles(id) on delete set null,
+  status text not null default 'upcoming' check (
+    status in ('upcoming', 'active', 'completed', 'archived')
+  ),
+  capacity integer not null default 30 check (capacity between 1 and 500),
+  start_date date,
+  end_date date,
+  notes text not null default '' check (char_length(notes) <= 2000),
+  created_by uuid not null references public.profiles(id) on delete restrict,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  check (end_date is null or start_date is null or end_date >= start_date),
+  unique (workspace_id, code),
+  constraint uq_training_batches_id_workspace unique (id, workspace_id)
+);
+
+create index if not exists idx_training_batches_workspace_status
+  on public.training_batches (workspace_id, status, created_at desc);
 
 drop trigger if exists trg_training_batches_before_write on public.training_batches;
 create trigger trg_training_batches_before_write
@@ -174,6 +209,10 @@ create unique index if not exists idx_training_students_workspace_batch_roll
 create index if not exists idx_training_students_workspace_batch
   on public.training_students (workspace_id, batch_id, full_name);
 
+create index if not exists idx_training_students_workspace_user
+  on public.training_students (workspace_id, user_id)
+  where user_id is not null;
+
 drop trigger if exists trg_training_students_before_write on public.training_students;
 create trigger trg_training_students_before_write
   before insert or update on public.training_students
@@ -213,7 +252,7 @@ create policy "training_students_delete_trainer" on public.training_students
   using (public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[]));
 
 -- -----------------------------------------------------------------------------
--- 3. Attendance Tracker (unique per workspace/batch/student/date)
+-- 3. Attendance Tracker (case-insensitive session uniqueness + batch consistency)
 -- -----------------------------------------------------------------------------
 create table if not exists public.training_attendance (
   id uuid primary key default gen_random_uuid(),
@@ -221,7 +260,7 @@ create table if not exists public.training_attendance (
   batch_id uuid not null,
   student_id uuid not null,
   attendance_date date not null,
-  session_label text not null default 'default' check (char_length(session_label) between 1 and 40),
+  session_label text not null default 'default' check (char_length(btrim(session_label)) between 1 and 40),
   status text not null check (status in ('present', 'absent', 'late', 'excused')),
   note text not null default '' check (char_length(note) <= 400),
   created_by uuid not null references public.profiles(id) on delete restrict,
@@ -236,13 +275,71 @@ create table if not exists public.training_attendance (
     references public.training_students(id, workspace_id) on delete cascade
 );
 
+create unique index if not exists idx_training_attendance_unique_ci
+  on public.training_attendance (workspace_id, batch_id, student_id, attendance_date, lower(btrim(session_label)));
+
 create index if not exists idx_training_attendance_batch_date
   on public.training_attendance (workspace_id, batch_id, attendance_date desc);
+
+create or replace function public.protect_training_attendance()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_student_batch_id uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.' using errcode = '42501';
+  end if;
+
+  new.session_label := lower(btrim(coalesce(new.session_label, 'default')));
+  if char_length(new.session_label) < 1 then
+    new.session_label := 'default';
+  end if;
+
+  select s.batch_id into v_student_batch_id
+  from public.training_students s
+  where s.id = new.student_id
+    and s.workspace_id = new.workspace_id;
+
+  if not found then
+    raise exception 'Student not found in workspace.' using errcode = '23503';
+  end if;
+
+  if v_student_batch_id is not null and v_student_batch_id <> new.batch_id then
+    raise exception 'Student does not belong to the specified batch.' using errcode = '22023';
+  end if;
+
+  if tg_op = 'INSERT' then
+    new.created_by := auth.uid();
+    new.created_at := now();
+    new.updated_at := now();
+    return new;
+  end if;
+
+  if new.id is distinct from old.id
+     or new.workspace_id is distinct from old.workspace_id
+     or new.batch_id is distinct from old.batch_id
+     or new.student_id is distinct from old.student_id
+     or new.attendance_date is distinct from old.attendance_date
+     or new.created_by is distinct from old.created_by
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Immutable attendance keys cannot be changed.' using errcode = '42501';
+  end if;
+
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+revoke all on function public.protect_training_attendance() from public, anon;
+grant execute on function public.protect_training_attendance() to authenticated;
 
 drop trigger if exists trg_training_attendance_before_write on public.training_attendance;
 create trigger trg_training_attendance_before_write
   before insert or update on public.training_attendance
-  for each row execute function public.protect_and_timestamp_training_row();
+  for each row execute function public.protect_training_attendance();
 
 alter table public.training_attendance enable row level security;
 revoke all on table public.training_attendance from anon, public, authenticated;
@@ -254,11 +351,14 @@ create policy "training_attendance_select_scoped" on public.training_attendance
   for select to authenticated
   using (
     public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
-    or exists (
-      select 1 from public.training_students s
-      where s.id = training_attendance.student_id
-        and s.workspace_id = training_attendance.workspace_id
-        and s.user_id = auth.uid()
+    or (
+      public.is_workspace_member(workspace_id)
+      and exists (
+        select 1 from public.training_students s
+        where s.id = training_attendance.student_id
+          and s.workspace_id = training_attendance.workspace_id
+          and s.user_id = auth.uid()
+      )
     )
   );
 
@@ -305,10 +405,60 @@ create table if not exists public.training_homework (
     on delete set null (batch_id)
 );
 
+create index if not exists idx_training_homework_workspace_status
+  on public.training_homework (workspace_id, batch_id, status, created_at desc);
+
+create or replace function public.protect_training_homework()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_max_awarded numeric(6,2);
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.' using errcode = '42501';
+  end if;
+
+  if tg_op = 'INSERT' then
+    new.created_by := auth.uid();
+    new.created_at := now();
+    new.updated_at := now();
+    return new;
+  end if;
+
+  if new.id is distinct from old.id
+     or new.workspace_id is distinct from old.workspace_id
+     or new.created_by is distinct from old.created_by
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Immutable homework keys cannot be changed.' using errcode = '42501';
+  end if;
+
+  if new.max_marks < old.max_marks then
+    select max(s.marks) into v_max_awarded
+    from public.training_homework_submissions s
+    where s.homework_id = old.id
+      and s.workspace_id = old.workspace_id
+      and s.marks is not null;
+
+    if v_max_awarded is not null and new.max_marks < v_max_awarded then
+      raise exception 'Homework max_marks (%) cannot be lowered below existing awarded marks (%).',
+        new.max_marks, v_max_awarded using errcode = '22023';
+    end if;
+  end if;
+
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+revoke all on function public.protect_training_homework() from public, anon;
+grant execute on function public.protect_training_homework() to authenticated;
+
 drop trigger if exists trg_training_homework_before_write on public.training_homework;
 create trigger trg_training_homework_before_write
   before insert or update on public.training_homework
-  for each row execute function public.protect_and_timestamp_training_row();
+  for each row execute function public.protect_training_homework();
 
 alter table public.training_homework enable row level security;
 revoke all on table public.training_homework from anon, public, authenticated;
@@ -349,7 +499,10 @@ create table if not exists public.training_homework_submissions (
   homework_id uuid not null,
   student_user_id uuid not null references public.profiles(id) on delete cascade,
   content text not null default '' check (char_length(content) <= 8000),
-  attachment_url text not null default '' check (char_length(attachment_url) <= 1000),
+  attachment_url text not null default '' check (
+    char_length(attachment_url) <= 1000
+    and (attachment_url = '' or attachment_url ~* '^https?://')
+  ),
   attachment_path text not null default '' check (char_length(attachment_path) <= 500),
   status text not null default 'submitted' check (status in ('submitted', 'reviewed', 'needs_revision')),
   is_late boolean not null default false,
@@ -365,6 +518,9 @@ create table if not exists public.training_homework_submissions (
     references public.training_homework(id, workspace_id) on delete cascade
 );
 
+create index if not exists idx_training_hw_sub_workspace_homework
+  on public.training_homework_submissions (workspace_id, homework_id, submitted_at desc);
+
 create or replace function public.protect_homework_submission()
 returns trigger
 language plpgsql
@@ -373,14 +529,18 @@ as $$
 declare
   v_due_at timestamptz;
   v_max_marks numeric(6,2);
+  v_hw_status text;
+  v_hw_batch_id uuid;
+  v_assigned_ids jsonb;
   v_is_trainer boolean;
+  v_is_targeted boolean;
 begin
   if auth.uid() is null then
     raise exception 'Authentication required.' using errcode = '42501';
   end if;
 
-  select h.due_at, h.max_marks
-    into v_due_at, v_max_marks
+  select h.due_at, h.max_marks, h.status, h.batch_id, h.assigned_student_ids
+    into v_due_at, v_max_marks, v_hw_status, v_hw_batch_id, v_assigned_ids
   from public.training_homework h
   where h.id = new.homework_id and h.workspace_id = new.workspace_id;
 
@@ -393,6 +553,38 @@ begin
   );
 
   if tg_op = 'INSERT' then
+    if not v_is_trainer then
+      if v_hw_status <> 'open' then
+        raise exception 'Submissions are only accepted while homework is open.' using errcode = '42501';
+      end if;
+
+      -- Enforce batch/student targeting when specified
+      if v_assigned_ids is not null and jsonb_array_length(v_assigned_ids) > 0 then
+        select exists (
+          select 1
+          from public.training_students s
+          where s.workspace_id = new.workspace_id
+            and s.user_id = auth.uid()
+            and v_assigned_ids ? s.id::text
+        ) or (v_assigned_ids ? auth.uid()::text)
+        into v_is_targeted;
+        if not v_is_targeted then
+          raise exception 'You are not assigned to this homework.' using errcode = '42501';
+        end if;
+      elsif v_hw_batch_id is not null then
+        select exists (
+          select 1
+          from public.training_students s
+          where s.workspace_id = new.workspace_id
+            and s.batch_id = v_hw_batch_id
+            and s.user_id = auth.uid()
+        ) into v_is_targeted;
+        if not v_is_targeted then
+          raise exception 'You are not enrolled in this homework batch.' using errcode = '42501';
+        end if;
+      end if;
+    end if;
+
     new.student_user_id := auth.uid();
     new.submitted_at := now();
     new.updated_at := now();
@@ -416,11 +608,19 @@ begin
     if old.student_user_id <> auth.uid() then
       raise exception 'Students may only edit their own submissions.' using errcode = '42501';
     end if;
-    new.marks := old.marks;
+    if old.status = 'reviewed' then
+      raise exception 'Reviewed submissions cannot be overwritten.' using errcode = '42501';
+    end if;
+    if v_hw_status <> 'open' and old.status <> 'needs_revision' then
+      raise exception 'This homework is closed for edits.' using errcode = '42501';
+    end if;
+    -- Student resubmission preserves prior audit trail and resets status only from allowed states
+    new.marks := null;
     new.feedback := old.feedback;
     new.reviewed_by := old.reviewed_by;
     new.reviewed_at := old.reviewed_at;
     new.status := 'submitted';
+    new.submitted_at := now();
     new.is_late := (v_due_at is not null and now() > v_due_at);
   else
     if new.marks is not null and new.marks > v_max_marks then
@@ -447,7 +647,7 @@ create trigger trg_training_hw_submissions_before_write
 
 alter table public.training_homework_submissions enable row level security;
 revoke all on table public.training_homework_submissions from anon, public, authenticated;
-grant select, insert on table public.training_homework_submissions to authenticated;
+grant select, insert, delete on table public.training_homework_submissions to authenticated;
 grant update (content, attachment_url, attachment_path, status, marks, feedback)
   on table public.training_homework_submissions to authenticated;
 
@@ -455,8 +655,8 @@ drop policy if exists "training_hw_sub_select_scoped" on public.training_homewor
 create policy "training_hw_sub_select_scoped" on public.training_homework_submissions
   for select to authenticated
   using (
-    student_user_id = auth.uid()
-    or public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    or (public.is_workspace_member(workspace_id) and student_user_id = auth.uid())
   );
 
 drop policy if exists "training_hw_sub_insert_self" on public.training_homework_submissions;
@@ -471,16 +671,21 @@ drop policy if exists "training_hw_sub_update_scoped" on public.training_homewor
 create policy "training_hw_sub_update_scoped" on public.training_homework_submissions
   for update to authenticated
   using (
-    student_user_id = auth.uid()
-    or public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    or (public.is_workspace_member(workspace_id) and student_user_id = auth.uid())
   )
   with check (
-    student_user_id = auth.uid()
-    or public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    or (public.is_workspace_member(workspace_id) and student_user_id = auth.uid())
   );
 
+drop policy if exists "training_hw_sub_delete_trainer" on public.training_homework_submissions;
+create policy "training_hw_sub_delete_trainer" on public.training_homework_submissions
+  for delete to authenticated
+  using (public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[]));
+
 -- -----------------------------------------------------------------------------
--- 5. Certificates + Public-Safe Verification RPC
+-- 5. Certificates + Case-Insensitive Uniqueness + Public-Safe Verification RPC
 -- -----------------------------------------------------------------------------
 create table if not exists public.training_certificates (
   id uuid primary key default gen_random_uuid(),
@@ -507,6 +712,12 @@ create table if not exists public.training_certificates (
     references public.training_students(id, workspace_id) on delete set null (student_id)
 );
 
+create unique index if not exists idx_training_certificates_code_ci
+  on public.training_certificates (upper(btrim(certificate_code)));
+
+create index if not exists idx_training_certificates_workspace_created
+  on public.training_certificates (workspace_id, created_at desc);
+
 drop trigger if exists trg_training_certificates_before_write on public.training_certificates;
 create trigger trg_training_certificates_before_write
   before insert or update on public.training_certificates
@@ -516,6 +727,7 @@ alter table public.training_certificates enable row level security;
 revoke all on table public.training_certificates from anon, public, authenticated;
 grant select, insert on table public.training_certificates to authenticated;
 grant update (status) on table public.training_certificates to authenticated;
+-- Intentionally no DELETE grant/policy: certificates use status='revoked' for auditability.
 
 drop policy if exists "training_certificates_select_trainer" on public.training_certificates;
 create policy "training_certificates_select_trainer" on public.training_certificates
@@ -559,7 +771,8 @@ as $$
   select
     c.certificate_code,
     c.institution_name,
-    c.student_name,
+    -- Privacy: redact student_name when revoked publicly
+    case when c.status = 'issued' then c.student_name else 'Revoked' end as student_name,
     c.course_title,
     c.completion_date,
     c.issuer_name,
@@ -576,7 +789,7 @@ revoke all on function public.verify_certificate_by_code(text) from public;
 grant execute on function public.verify_certificate_by_code(text) to anon, authenticated;
 
 -- -----------------------------------------------------------------------------
--- 6. Exams, Subjects, Admit Cards & Marksheets
+-- 6. Exams, Subjects, Admit Cards & Marksheets (with results_released privacy)
 -- -----------------------------------------------------------------------------
 create table if not exists public.training_exams (
   id uuid primary key default gen_random_uuid(),
@@ -590,6 +803,7 @@ create table if not exists public.training_exams (
   grading_rules jsonb not null default '[]'::jsonb check (jsonb_typeof(grading_rules) = 'array'),
   pass_percent numeric(5,2) not null default 40 check (pass_percent between 0 and 100),
   rank_enabled boolean not null default false,
+  results_released boolean not null default false,
   created_by uuid not null references public.profiles(id) on delete restrict,
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
@@ -599,6 +813,10 @@ create table if not exists public.training_exams (
     references public.training_batches(id, workspace_id) on delete set null (batch_id)
 );
 
+-- Idempotent guard if table existed from an earlier draft
+alter table public.training_exams
+  add column if not exists results_released boolean not null default false;
+
 drop trigger if exists trg_training_exams_before_write on public.training_exams;
 create trigger trg_training_exams_before_write
   before insert or update on public.training_exams
@@ -607,7 +825,7 @@ create trigger trg_training_exams_before_write
 alter table public.training_exams enable row level security;
 revoke all on table public.training_exams from anon, public, authenticated;
 grant select, insert, delete on table public.training_exams to authenticated;
-grant update (batch_id, name, course_title, exam_date, exam_center, instructions, grading_rules, pass_percent, rank_enabled)
+grant update (batch_id, name, course_title, exam_date, exam_center, instructions, grading_rules, pass_percent, rank_enabled, results_released)
   on table public.training_exams to authenticated;
 
 drop policy if exists "training_exams_select_member" on public.training_exams;
@@ -652,10 +870,61 @@ create table if not exists public.training_exam_subjects (
   check (pass_marks <= max_marks)
 );
 
+create index if not exists idx_training_exam_subjects_exam
+  on public.training_exam_subjects (workspace_id, exam_id, sort_order);
+
+create or replace function public.protect_training_exam_subject()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_max_obtained numeric(6,2);
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.' using errcode = '42501';
+  end if;
+
+  if tg_op = 'INSERT' then
+    new.created_by := auth.uid();
+    new.created_at := now();
+    new.updated_at := now();
+    return new;
+  end if;
+
+  if new.id is distinct from old.id
+     or new.workspace_id is distinct from old.workspace_id
+     or new.exam_id is distinct from old.exam_id
+     or new.created_by is distinct from old.created_by
+     or new.created_at is distinct from old.created_at then
+    raise exception 'Immutable subject keys cannot be changed.' using errcode = '42501';
+  end if;
+
+  if new.max_marks < old.max_marks then
+    select max(m.obtained_marks) into v_max_obtained
+    from public.training_marks m
+    where m.subject_id = old.id
+      and m.workspace_id = old.workspace_id
+      and m.obtained_marks is not null;
+
+    if v_max_obtained is not null and new.max_marks < v_max_obtained then
+      raise exception 'Subject max_marks (%) cannot be lowered below existing marks (%).',
+        new.max_marks, v_max_obtained using errcode = '22023';
+    end if;
+  end if;
+
+  new.updated_at := now();
+  return new;
+end;
+$$;
+
+revoke all on function public.protect_training_exam_subject() from public, anon;
+grant execute on function public.protect_training_exam_subject() to authenticated;
+
 drop trigger if exists trg_training_exam_subjects_before_write on public.training_exam_subjects;
 create trigger trg_training_exam_subjects_before_write
   before insert or update on public.training_exam_subjects
-  for each row execute function public.protect_and_timestamp_training_row();
+  for each row execute function public.protect_training_exam_subject();
 
 alter table public.training_exam_subjects enable row level security;
 revoke all on table public.training_exam_subjects from anon, public, authenticated;
@@ -706,10 +975,55 @@ create table if not exists public.training_admit_cards (
     references public.training_students(id, workspace_id) on delete cascade
 );
 
+create unique index if not exists idx_training_admit_cards_code_ci
+  on public.training_admit_cards (upper(btrim(admit_code)));
+
+create index if not exists idx_training_admit_cards_workspace_exam
+  on public.training_admit_cards (workspace_id, exam_id);
+
+create or replace function public.validate_training_admit_card()
+returns trigger
+language plpgsql
+set search_path = public, pg_temp
+as $$
+declare
+  v_exam_batch uuid;
+  v_student_batch uuid;
+begin
+  if auth.uid() is null then
+    raise exception 'Authentication required.' using errcode = '42501';
+  end if;
+
+  select e.batch_id into v_exam_batch
+  from public.training_exams e
+  where e.id = new.exam_id and e.workspace_id = new.workspace_id;
+
+  select s.batch_id into v_student_batch
+  from public.training_students s
+  where s.id = new.student_id and s.workspace_id = new.workspace_id;
+
+  if v_exam_batch is not null and v_student_batch is not null and v_exam_batch <> v_student_batch then
+    raise exception 'Student batch does not match exam batch.' using errcode = '22023';
+  end if;
+
+  if tg_op = 'INSERT' then
+    new.created_by := auth.uid();
+    new.created_at := now();
+    new.updated_at := now();
+    return new;
+  end if;
+
+  raise exception 'Admit cards are immutable. Delete and reissue instead.' using errcode = '42501';
+end;
+$$;
+
+revoke all on function public.validate_training_admit_card() from public, anon;
+grant execute on function public.validate_training_admit_card() to authenticated;
+
 drop trigger if exists trg_training_admit_cards_before_write on public.training_admit_cards;
 create trigger trg_training_admit_cards_before_write
   before insert or update on public.training_admit_cards
-  for each row execute function public.protect_and_timestamp_training_row();
+  for each row execute function public.validate_training_admit_card();
 
 alter table public.training_admit_cards enable row level security;
 revoke all on table public.training_admit_cards from anon, public, authenticated;
@@ -720,11 +1034,14 @@ create policy "training_admit_cards_select_scoped" on public.training_admit_card
   for select to authenticated
   using (
     public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
-    or exists (
-      select 1 from public.training_students s
-      where s.id = training_admit_cards.student_id
-        and s.workspace_id = training_admit_cards.workspace_id
-        and s.user_id = auth.uid()
+    or (
+      public.is_workspace_member(workspace_id)
+      and exists (
+        select 1 from public.training_students s
+        where s.id = training_admit_cards.student_id
+          and s.workspace_id = training_admit_cards.workspace_id
+          and s.user_id = auth.uid()
+      )
     )
   );
 
@@ -754,6 +1071,8 @@ create table if not exists public.training_marks (
   created_at timestamptz not null default now(),
   updated_at timestamptz not null default now(),
   unique (workspace_id, exam_id, subject_id, student_id),
+  constraint chk_training_marks_exclusive_flags check (not (is_absent and is_incomplete)),
+  constraint chk_training_marks_null_when_flagged check (not ((is_absent or is_incomplete) and obtained_marks is not null)),
   constraint fk_training_marks_exam_workspace
     foreign key (exam_id, workspace_id)
     references public.training_exams(id, workspace_id) on delete cascade,
@@ -764,6 +1083,9 @@ create table if not exists public.training_marks (
     foreign key (student_id, workspace_id)
     references public.training_students(id, workspace_id) on delete cascade
 );
+
+create index if not exists idx_training_marks_workspace_student
+  on public.training_marks (workspace_id, student_id, exam_id);
 
 create or replace function public.validate_training_mark_bounds()
 returns trigger
@@ -777,6 +1099,18 @@ begin
     raise exception 'Authentication required.' using errcode = '42501';
   end if;
 
+  if tg_op = 'UPDATE' then
+    if new.id is distinct from old.id
+       or new.workspace_id is distinct from old.workspace_id
+       or new.exam_id is distinct from old.exam_id
+       or new.subject_id is distinct from old.subject_id
+       or new.student_id is distinct from old.student_id
+       or new.created_by is distinct from old.created_by
+       or new.created_at is distinct from old.created_at then
+      raise exception 'Immutable mark identity keys cannot be changed.' using errcode = '42501';
+    end if;
+  end if;
+
   select s.max_marks into v_max
   from public.training_exam_subjects s
   where s.id = new.subject_id
@@ -787,6 +1121,14 @@ begin
     raise exception 'Subject does not belong to this exam/workspace.' using errcode = '23503';
   end if;
 
+  if new.is_absent and new.is_incomplete then
+    raise exception 'A mark entry cannot be both absent and incomplete.' using errcode = '22023';
+  end if;
+
+  if (new.is_absent or new.is_incomplete) and new.obtained_marks is not null then
+    raise exception 'Obtained marks must be null when marked absent or incomplete.' using errcode = '22023';
+  end if;
+
   if new.obtained_marks is not null and new.obtained_marks > v_max then
     raise exception 'Obtained marks (%) exceed max marks (%).', new.obtained_marks, v_max using errcode = '22023';
   end if;
@@ -794,9 +1136,6 @@ begin
   if tg_op = 'INSERT' then
     new.created_by := auth.uid();
     new.created_at := now();
-  else
-    new.created_by := old.created_by;
-    new.created_at := old.created_at;
   end if;
   new.updated_at := now();
   return new;
@@ -821,11 +1160,20 @@ create policy "training_marks_select_scoped" on public.training_marks
   for select to authenticated
   using (
     public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
-    or exists (
-      select 1 from public.training_students s
-      where s.id = training_marks.student_id
-        and s.workspace_id = training_marks.workspace_id
-        and s.user_id = auth.uid()
+    or (
+      public.is_workspace_member(workspace_id)
+      and exists (
+        select 1 from public.training_exams e
+        where e.id = training_marks.exam_id
+          and e.workspace_id = training_marks.workspace_id
+          and e.results_released = true
+      )
+      and exists (
+        select 1 from public.training_students s
+        where s.id = training_marks.student_id
+          and s.workspace_id = training_marks.workspace_id
+          and s.user_id = auth.uid()
+      )
     )
   );
 
@@ -849,7 +1197,7 @@ create policy "training_marks_delete_trainer" on public.training_marks
   using (public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[]));
 
 -- -----------------------------------------------------------------------------
--- 7. Industrial Attachment Projects & Logs
+-- 7. Industrial Attachment Projects (logs stored inline as bounded JSONB)
 -- -----------------------------------------------------------------------------
 create table if not exists public.training_attachment_projects (
   id uuid primary key default gen_random_uuid(),
@@ -863,13 +1211,17 @@ create table if not exists public.training_attachment_projects (
   start_date date,
   end_date date,
   final_summary text not null default '' check (char_length(final_summary) <= 4000),
-  logs jsonb not null default '[]'::jsonb check (jsonb_typeof(logs) = 'array'),
+  logs jsonb not null default '[]'::jsonb check (jsonb_typeof(logs) = 'array' and jsonb_array_length(logs) <= 150),
   supervisor_comments text not null default '' check (char_length(supervisor_comments) <= 2000),
   progress_percent integer not null default 0 check (progress_percent between 0 and 100),
   created_by uuid not null references public.profiles(id) on delete restrict,
   created_at timestamptz not null default now(),
-  updated_at timestamptz not null default now()
+  updated_at timestamptz not null default now(),
+  constraint chk_training_attachment_dates check (end_date is null or start_date is null or end_date >= start_date)
 );
+
+create index if not exists idx_training_attachment_workspace_updated
+  on public.training_attachment_projects (workspace_id, updated_at desc);
 
 create or replace function public.protect_attachment_project()
 returns trigger
@@ -892,6 +1244,12 @@ begin
     if not v_is_trainer then
       new.student_user_id := auth.uid();
       new.supervisor_comments := '';
+    elsif not exists (
+      select 1 from public.workspace_members wm
+      where wm.workspace_id = new.workspace_id
+        and wm.user_id = new.student_user_id
+    ) then
+      raise exception 'Target student_user_id must belong to this workspace.' using errcode = '22023';
     end if;
     new.created_at := now();
     new.updated_at := now();
@@ -933,8 +1291,8 @@ drop policy if exists "training_attachment_select_scoped" on public.training_att
 create policy "training_attachment_select_scoped" on public.training_attachment_projects
   for select to authenticated
   using (
-    student_user_id = auth.uid()
-    or public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    or (public.is_workspace_member(workspace_id) and student_user_id = auth.uid())
   );
 
 drop policy if exists "training_attachment_insert_scoped" on public.training_attachment_projects;
@@ -953,12 +1311,12 @@ drop policy if exists "training_attachment_update_scoped" on public.training_att
 create policy "training_attachment_update_scoped" on public.training_attachment_projects
   for update to authenticated
   using (
-    student_user_id = auth.uid()
-    or public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    or (public.is_workspace_member(workspace_id) and student_user_id = auth.uid())
   )
   with check (
-    student_user_id = auth.uid()
-    or public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    public.has_workspace_role(workspace_id, array['super_admin', 'admin_trainer']::public.workspace_role[])
+    or (public.is_workspace_member(workspace_id) and student_user_id = auth.uid())
   );
 
 drop policy if exists "training_attachment_delete_trainer" on public.training_attachment_projects;
@@ -971,7 +1329,10 @@ commit;
 -- =============================================================================
 -- OPTIONAL STORAGE PROPOSAL (COMMENTED OUT — MANUAL REVIEW ONLY)
 -- Private bucket for Homework submissions & Industrial Attachment evidence.
--- Path convention: {workspace_id}/{module}/{auth.uid()}/{filename}
+-- Path convention (4 segments, no traversal):
+--   {workspace_id}/{homework|attachments}/{auth.uid()}/{filename}
+-- Safe UUID regex guard prevents SQLSTATE 22P02 when other buckets hold
+-- non-UUID path segments.
 -- =============================================================================
 /*
 insert into storage.buckets (id, name, public, file_size_limit, allowed_mime_types)
@@ -984,18 +1345,35 @@ values (
 )
 on conflict (id) do nothing;
 
+create or replace function public.safe_training_path_uuid(raw_path text, segment_index int)
+returns uuid
+language sql
+immutable
+as $$
+  select case
+    when split_part(coalesce(raw_path, ''), '/', segment_index)
+         ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
+    then split_part(raw_path, '/', segment_index)::uuid
+    else null
+  end;
+$$;
+
 create policy "training_evidence_read_scoped" on storage.objects
   for select to authenticated
   using (
     bucket_id = 'training-evidence'
+    and name not like '%..%'
+    and array_length(string_to_array(name, '/'), 1) = 4
+    and split_part(name, '/', 2) in ('homework', 'attachments')
+    and public.safe_training_path_uuid(name, 1) is not null
     and (
       public.has_workspace_role(
-        (split_part(name, '/', 1))::uuid,
+        public.safe_training_path_uuid(name, 1),
         array['super_admin', 'admin_trainer']::public.workspace_role[]
       )
       or (
-        public.is_workspace_member((split_part(name, '/', 1))::uuid)
-        and split_part(name, '/', 3) = auth.uid()::text
+        public.is_workspace_member(public.safe_training_path_uuid(name, 1))
+        and public.safe_training_path_uuid(name, 3) = auth.uid()
       )
     )
   );
@@ -1004,7 +1382,79 @@ create policy "training_evidence_upload_own" on storage.objects
   for insert to authenticated
   with check (
     bucket_id = 'training-evidence'
-    and public.is_workspace_member((split_part(name, '/', 1))::uuid)
-    and split_part(name, '/', 3) = auth.uid()::text
+    and name not like '%..%'
+    and array_length(string_to_array(name, '/'), 1) = 4
+    and split_part(name, '/', 2) in ('homework', 'attachments')
+    and public.safe_training_path_uuid(name, 1) is not null
+    and public.is_workspace_member(public.safe_training_path_uuid(name, 1))
+    and public.safe_training_path_uuid(name, 3) = auth.uid()
+  );
+
+create policy "training_evidence_update_own" on storage.objects
+  for update to authenticated
+  using (
+    bucket_id = 'training-evidence'
+    and name not like '%..%'
+    and array_length(string_to_array(name, '/'), 1) = 4
+    and split_part(name, '/', 2) in ('homework', 'attachments')
+    and public.is_workspace_member(public.safe_training_path_uuid(name, 1))
+    and public.safe_training_path_uuid(name, 3) = auth.uid()
+  )
+  with check (
+    bucket_id = 'training-evidence'
+    and name not like '%..%'
+    and array_length(string_to_array(name, '/'), 1) = 4
+    and split_part(name, '/', 2) in ('homework', 'attachments')
+    and public.is_workspace_member(public.safe_training_path_uuid(name, 1))
+    and public.safe_training_path_uuid(name, 3) = auth.uid()
+  );
+
+create policy "training_evidence_delete_scoped" on storage.objects
+  for delete to authenticated
+  using (
+    bucket_id = 'training-evidence'
+    and public.safe_training_path_uuid(name, 1) is not null
+    and (
+      public.has_workspace_role(
+        public.safe_training_path_uuid(name, 1),
+        array['super_admin', 'admin_trainer']::public.workspace_role[]
+      )
+      or (
+        public.is_workspace_member(public.safe_training_path_uuid(name, 1))
+        and public.safe_training_path_uuid(name, 3) = auth.uid()
+      )
+    )
   );
 */
+
+-- =============================================================================
+-- Safe Rollback Instructions (Manual Review Only — Do NOT run blindly)
+-- =============================================================================
+-- To pause Proposal 007 RPCs and triggers WITHOUT deleting any training records:
+--   begin;
+--     drop function if exists public.verify_certificate_by_code(text);
+--     drop trigger if exists trg_training_batches_before_write on public.training_batches;
+--     drop trigger if exists trg_training_students_before_write on public.training_students;
+--     drop trigger if exists trg_training_attendance_before_write on public.training_attendance;
+--     drop trigger if exists trg_training_homework_before_write on public.training_homework;
+--     drop trigger if exists trg_training_hw_submissions_before_write on public.training_homework_submissions;
+--     drop trigger if exists trg_training_certificates_before_write on public.training_certificates;
+--     drop trigger if exists trg_training_exams_before_write on public.training_exams;
+--     drop trigger if exists trg_training_exam_subjects_before_write on public.training_exam_subjects;
+--     drop trigger if exists trg_training_admit_cards_before_write on public.training_admit_cards;
+--     drop trigger if exists trg_training_marks_before_write on public.training_marks;
+--     drop trigger if exists trg_training_attachment_projects_before_write on public.training_attachment_projects;
+--     drop function if exists public.protect_and_timestamp_training_row();
+--     drop function if exists public.protect_training_attendance();
+--     drop function if exists public.protect_training_homework();
+--     drop function if exists public.protect_homework_submission();
+--     drop function if exists public.protect_training_exam_subject();
+--     drop function if exists public.validate_training_admit_card();
+--     drop function if exists public.validate_training_mark_bounds();
+--     drop function if exists public.protect_attachment_project();
+--     drop function if exists public.safe_training_path_uuid(text, int);
+--   commit;
+-- Export rows before ever dropping tables (child-to-parent order):
+--   training_marks, training_admit_cards, training_exam_subjects, training_exams,
+--   training_homework_submissions, training_homework, training_attendance,
+--   training_certificates, training_attachment_projects, training_students, training_batches.

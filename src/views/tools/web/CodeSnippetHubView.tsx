@@ -1,4 +1,4 @@
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   Check,
   Copy,
@@ -11,6 +11,8 @@ import {
   Upload,
 } from 'lucide-react';
 import { useI18n } from '../../../i18n/I18nContext';
+import { useAuth } from '../../../lib/auth/AuthContext';
+import { readScopedJsonStorage, writeScopedJsonStorage } from '../../../lib/workspace/activeWorkspace';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { downloadJson } from '../../../utils/exportEngine';
 import {
@@ -23,26 +25,35 @@ import {
 } from '../../../utils/webDevTools';
 
 const STORAGE_KEY = 'master_toolkit_snippets_v1';
+const FAVORITES_STORAGE_KEY = 'master_toolkit_snippet_favs_v1';
 const LANGUAGES: SnippetLanguage[] = ['html', 'css', 'bootstrap', 'tailwind', 'javascript', 'php'];
 
-function loadCustomSnippets(): CodeSnippet[] {
-  try {
-    const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return [];
-    const parsed = validateSnippetImportJson(raw);
-    return parsed.ok ? parsed.snippets : [];
-  } catch {
-    return [];
-  }
+function loadFavoriteOverrides(workspaceId: string | null): Record<string, boolean> {
+  const parsed = readScopedJsonStorage<unknown>(FAVORITES_STORAGE_KEY, workspaceId, {});
+  return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+    ? (parsed as Record<string, boolean>)
+    : {};
+}
+
+function loadCustomSnippets(workspaceId: string | null): CodeSnippet[] {
+  const raw = readScopedJsonStorage<unknown>(STORAGE_KEY, workspaceId, null);
+  if (!raw) return [];
+  const parsed = validateSnippetImportJson(JSON.stringify(raw));
+  return parsed.ok ? parsed.snippets : [];
 }
 
 export function CodeSnippetHubView() {
   const { locale } = useI18n();
+  const { activeWorkspaceId } = useAuth();
   const isBn = locale === 'bn';
   const fileRef = useRef<HTMLInputElement>(null);
 
-  const [customSnippets, setCustomSnippets] = useState<CodeSnippet[]>(loadCustomSnippets);
-  const [favoriteOverrides, setFavoriteOverrides] = useState<Record<string, boolean>>({});
+  const [customSnippets, setCustomSnippets] = useState<CodeSnippet[]>(() =>
+    loadCustomSnippets(activeWorkspaceId)
+  );
+  const [favoriteOverrides, setFavoriteOverrides] = useState<Record<string, boolean>>(() =>
+    loadFavoriteOverrides(activeWorkspaceId)
+  );
   const [query, setQuery] = useState('');
   const [language, setLanguage] = useState<'all' | SnippetLanguage>('all');
   const [category, setCategory] = useState('all');
@@ -53,14 +64,16 @@ export function CodeSnippetHubView() {
   const [statusMsg, setStatusMsg] = useState<string | null>(null);
 
   const [editing, setEditing] = useState<Partial<CodeSnippet> | null>(null);
+  const [tagsDraft, setTagsDraft] = useState('');
+
+  useEffect(() => {
+    setCustomSnippets(loadCustomSnippets(activeWorkspaceId));
+    setFavoriteOverrides(loadFavoriteOverrides(activeWorkspaceId));
+  }, [activeWorkspaceId]);
 
   const saveCustom = (next: CodeSnippet[]) => {
     setCustomSnippets(next);
-    try {
-      localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
-    } catch {
-      // ignore storage quota errors
-    }
+    writeScopedJsonStorage(STORAGE_KEY, activeWorkspaceId, next);
   };
 
   const allSnippets = useMemo(() => {
@@ -96,7 +109,11 @@ export function CodeSnippetHubView() {
 
   const handleToggleFav = (s: CodeSnippet) => {
     if (s.isBuiltIn) {
-      setFavoriteOverrides((prev) => ({ ...prev, [s.id]: !s.favorite }));
+      setFavoriteOverrides((prev) => {
+        const next = { ...prev, [s.id]: !s.favorite };
+        writeScopedJsonStorage(FAVORITES_STORAGE_KEY, activeWorkspaceId, next);
+        return next;
+      });
     } else {
       saveCustom(customSnippets.map((c) => (c.id === s.id ? { ...c, favorite: !c.favorite } : c)));
     }
@@ -120,12 +137,11 @@ export function CodeSnippetHubView() {
       category: (editing.category ?? 'General').trim() || 'General',
       language: editing.language,
       code: editing.code,
-      tags: Array.isArray(editing.tags)
-        ? editing.tags
-        : String(editing.tags ?? '')
-            .split(',')
-            .map((t) => t.trim())
-            .filter(Boolean),
+      tags: tagsDraft
+        .split(',')
+        .map((t) => t.trim())
+        .filter(Boolean)
+        .slice(0, 10),
       favorite: Boolean(editing.favorite),
       isBuiltIn: false,
       updatedAt: new Date().toISOString().slice(0, 10),
@@ -137,23 +153,40 @@ export function CodeSnippetHubView() {
     saveCustom(next);
     setSelectedId(record.id);
     setEditing(null);
+    setTagsDraft('');
     setStatusMsg(isBn ? 'স্নিপেট সংরক্ষিত হয়েছে।' : 'Snippet saved locally.');
   };
 
   const handleImport = async (file: File | null) => {
     if (!file) return;
-    const text = await file.text();
-    const res = validateSnippetImportJson(text);
-    if (!res.ok) {
-      setStatusMsg(res.error ?? 'Import failed.');
-      return;
+    try {
+      const text = await file.text();
+      const res = validateSnippetImportJson(text);
+      if (!res.ok) {
+        setStatusMsg(res.error ?? 'Import failed.');
+        return;
+      }
+      const existingIds = new Set([
+        ...customSnippets.map((c) => c.id),
+        ...BUILT_IN_SNIPPETS.map((b) => b.id),
+      ]);
+      const deduped = res.snippets.map((s, idx) => {
+        let nextId = s.id;
+        if (existingIds.has(nextId)) {
+          nextId = `imp-${Date.now()}-${idx}`;
+        }
+        existingIds.add(nextId);
+        return { ...s, id: nextId };
+      });
+      saveCustom([...deduped, ...customSnippets]);
+      setStatusMsg(
+        isBn
+          ? `${deduped.length}টি স্নিপেট ইমপোর্ট করা হয়েছে।`
+          : `Imported ${deduped.length} snippet(s).`
+      );
+    } finally {
+      if (fileRef.current) fileRef.current.value = '';
     }
-    saveCustom([...res.snippets, ...customSnippets]);
-    setStatusMsg(
-      isBn
-        ? `${res.snippets.length}টি স্নিপেট ইমপোর্ট করা হয়েছে।`
-        : `Imported ${res.snippets.length} snippet(s).`
-    );
   };
 
   const tokenClass = (kind: string) => {
@@ -192,7 +225,10 @@ export function CodeSnippetHubView() {
         <div className="flex flex-wrap gap-2">
           <button
             type="button"
-            onClick={() => setEditing({ language: 'html', category: 'General', tags: [], code: '' })}
+            onClick={() => {
+              setTagsDraft('');
+              setEditing({ language: 'html', category: 'General', tags: [], code: '' });
+            }}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg bg-[#1D4ED8] text-white text-xs font-semibold hover:bg-[#1E40AF] cursor-pointer"
           >
             <Plus className="w-3.5 h-3.5" /> {isBn ? 'নতুন স্নিপেট' : 'Add Snippet'}
@@ -324,6 +360,12 @@ export function CodeSnippetHubView() {
             placeholder={isBn ? 'সংক্ষিপ্ত বিবরণ' : 'Short description'}
             className="w-full h-9 px-3 text-sm rounded-lg border border-[#E2E8F0]"
           />
+          <input
+            value={tagsDraft}
+            onChange={(e) => setTagsDraft(e.target.value)}
+            placeholder={isBn ? 'ট্যাগ (কমা দিয়ে আলাদা করুন, যেমন: responsive, nav, card)' : 'Tags (comma-separated, e.g. responsive, nav, card)'}
+            className="w-full h-9 px-3 text-sm rounded-lg border border-[#E2E8F0]"
+          />
           <textarea
             rows={7}
             value={editing.code ?? ''}
@@ -419,7 +461,10 @@ export function CodeSnippetHubView() {
                     <>
                       <button
                         type="button"
-                        onClick={() => setEditing(activeSnippet)}
+                        onClick={() => {
+                          setTagsDraft(activeSnippet.tags.join(', '));
+                          setEditing(activeSnippet);
+                        }}
                         className="h-8 w-8 rounded-lg border border-[#E2E8F0] inline-flex items-center justify-center text-[#475569] hover:bg-[#F8FAFC] cursor-pointer"
                         aria-label="Edit snippet"
                       >

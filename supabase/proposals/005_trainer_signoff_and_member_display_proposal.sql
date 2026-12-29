@@ -45,7 +45,7 @@ create index if not exists idx_training_syllabus_signoffs_workspace_reviewed
 create or replace function public.protect_and_timestamp_syllabus_signoff()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   if auth.uid() is null then
@@ -192,3 +192,19 @@ revoke all on function public.get_workspace_member_directory(uuid) from public, 
 grant execute on function public.get_workspace_member_directory(uuid) to authenticated;
 
 commit;
+
+-- =============================================================================
+-- Safe Rollback Instructions (Manual Review Only — Do NOT run blindly)
+-- =============================================================================
+-- To reverse Proposal 005 WITHOUT deleting existing sign-off records:
+--   begin;
+--     revoke execute on function public.get_workspace_member_directory(uuid) from authenticated;
+--     drop function if exists public.get_workspace_member_directory(uuid);
+--     drop trigger if exists trg_training_syllabus_signoffs_before_write on public.training_syllabus_signoffs;
+--     drop function if exists public.protect_and_timestamp_syllabus_signoff();
+--     drop policy if exists "syllabus_signoffs_select_member" on public.training_syllabus_signoffs;
+--     drop policy if exists "syllabus_signoffs_insert_trainer" on public.training_syllabus_signoffs;
+--     drop policy if exists "syllabus_signoffs_update_trainer" on public.training_syllabus_signoffs;
+--     drop policy if exists "syllabus_signoffs_delete_trainer" on public.training_syllabus_signoffs;
+--   commit;
+-- Export and back up all rows from public.training_syllabus_signoffs before ever removing the table manually.

@@ -103,7 +103,6 @@ export const ROLE_DEFINITIONS: Record<UserRole, RoleDefinition> = {
       'tools:web_dev',
       'tools:marketing',
       'tools:training',
-      'tools:manage_registry',
       'courses:manage',
       'audit:view',
     ],

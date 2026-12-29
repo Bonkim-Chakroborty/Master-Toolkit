@@ -1,7 +1,9 @@
 import type { Request, Response, NextFunction } from 'express';
 import { createClient, type SupabaseClient } from '@supabase/supabase-js';
 import { inspectSupabaseUrl } from '../../src/lib/supabase/url.ts';
+import { ROLE_DEFINITIONS } from '../../src/config/roles.ts';
 import {
+  PRIVILEGED_ROLES,
   readRequestedAccountType,
   resolveAuthoritativeRole,
   type AuthoritativeRoleResolution,
@@ -11,8 +13,7 @@ import {
 import type { UserRole } from '../../src/types/auth.ts';
 
 export const ALLOWED_AI_ROLES: readonly UserRole[] = [
-  'super_admin',
-  'admin_trainer',
+  ...PRIVILEGED_ROLES,
   'team_member',
 ];
 
@@ -152,6 +153,55 @@ export async function verifyAuthenticatedWorkspaceSession(req: Request): Promise
   }
 }
 
+export function selectAuthorizedMembership(input: {
+  memberships: readonly WorkspaceMembershipRecord[];
+  allowedRoles: readonly UserRole[];
+  requestedWorkspaceId?: string;
+}):
+  | { ok: true; membership: WorkspaceMembershipRecord }
+  | { ok: false; code: 'NO_WORKSPACE_MEMBERSHIP' | 'WORKSPACE_FORBIDDEN' | 'ROLE_FORBIDDEN'; error: string } {
+  if (input.memberships.length === 0) {
+    return {
+      ok: false,
+      code: 'NO_WORKSPACE_MEMBERSHIP',
+      error:
+        'No workspace membership found for this account. Assign a workspace role in Supabase before accessing protected endpoints.',
+    };
+  }
+
+  const requestedWorkspaceId = (input.requestedWorkspaceId ?? '').trim();
+  const eligible = input.memberships.filter((m) => input.allowedRoles.includes(m.role));
+
+  if (requestedWorkspaceId) {
+    const match = eligible.find((m) => m.workspaceId === requestedWorkspaceId);
+    if (!match) {
+      return {
+        ok: false,
+        code: 'WORKSPACE_FORBIDDEN',
+        error: 'You do not have permission for the requested workspace.',
+      };
+    }
+    return { ok: true, membership: match };
+  }
+
+  if (eligible.length === 0) {
+    const highestRole = [...input.memberships].sort(
+      (a, b) => (ROLE_DEFINITIONS[b.role]?.level ?? 0) - (ROLE_DEFINITIONS[a.role]?.level ?? 0)
+    )[0]?.role;
+    return {
+      ok: false,
+      code: 'ROLE_FORBIDDEN',
+      error: `Your workspace role (${highestRole ?? 'student_viewer'}) is not permitted for this action.`,
+    };
+  }
+
+  const best = [...eligible].sort((a, b) => {
+    const diff = (ROLE_DEFINITIONS[b.role]?.level ?? 0) - (ROLE_DEFINITIONS[a.role]?.level ?? 0);
+    return diff !== 0 ? diff : a.workspaceId.localeCompare(b.workspaceId);
+  })[0]!;
+  return { ok: true, membership: best };
+}
+
 /**
  * Verifies a Supabase Auth access token and enforces workspace membership + allowed roles
  * strictly using the anon key and the caller's Bearer JWT (never the service-role key).
@@ -176,22 +226,20 @@ export function requireWorkspaceRole(allowedRoles: readonly UserRole[]) {
       return;
     }
 
-    if (!session.hasMembership || session.memberships.length === 0) {
-      res.status(403).json({
-        error:
-          'No workspace membership found for this account. Assign a workspace role in Supabase before accessing protected endpoints.',
-        code: 'NO_WORKSPACE_MEMBERSHIP',
-      });
-      return;
-    }
+    const requestedWorkspaceRaw = req.headers['x-workspace-id'];
+    const requestedWorkspaceId =
+      typeof requestedWorkspaceRaw === 'string' ? requestedWorkspaceRaw.trim() : '';
 
-    const permittedMembership = session.memberships.find((m) =>
-      allowedRoles.includes(m.role)
-    );
-    if (!permittedMembership) {
+    const decision = selectAuthorizedMembership({
+      memberships: session.hasMembership ? session.memberships : [],
+      allowedRoles,
+      requestedWorkspaceId,
+    });
+
+    if (!decision.ok) {
       res.status(403).json({
-        error: `Your workspace role (${session.role}) is not permitted for this action.`,
-        code: 'ROLE_FORBIDDEN',
+        error: decision.error,
+        code: decision.code,
       });
       return;
     }
@@ -199,8 +247,8 @@ export function requireWorkspaceRole(allowedRoles: readonly UserRole[]) {
     req.workspaceUser = {
       userId: session.userId,
       email: session.email,
-      workspaceId: permittedMembership.workspaceId,
-      role: permittedMembership.role,
+      workspaceId: decision.membership.workspaceId,
+      role: decision.membership.role,
       memberships: session.memberships,
     };
     req.supabaseUserClient = userClient;

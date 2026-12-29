@@ -375,8 +375,10 @@ describe('Task 4 & 5C & 5D: API tool access metadata and vercel.json hardening',
       headers: Array<{ source: string; headers: Array<{ key: string; value: string }> }>;
     };
     assert.equal(cfg.functions['api/index.js'].includeFiles, 'supabase/**/*.sql');
-    const rootRule = cfg.headers.find((h) => h.source === '/(.*)');
-    assert.ok(rootRule, 'Expected root /(.*) headers rule');
+    const rootRule = cfg.headers.find(
+      (h) => h.source === '/((?!api/sandbox-frame).*)' || h.source === '/(.*)'
+    );
+    assert.ok(rootRule, 'Expected root headers rule');
     const headerMap = new Map(rootRule.headers.map((h) => [h.key.toLowerCase(), h.value]));
     assert.equal(headerMap.get('x-content-type-options'), 'nosniff');
     assert.equal(headerMap.get('referrer-policy'), 'strict-origin-when-cross-origin');
@@ -384,8 +386,14 @@ describe('Task 4 & 5C & 5D: API tool access metadata and vercel.json hardening',
     assert.equal(headerMap.get('x-frame-options'), 'SAMEORIGIN');
     const csp = headerMap.get('content-security-policy') ?? '';
     assert.ok(csp.includes("default-src 'self'"));
+    assert.ok(csp.includes("script-src 'self'"));
     assert.ok(csp.includes("frame-ancestors 'self'"));
     assert.ok(csp.includes('https://*.supabase.co'));
     assert.ok(csp.includes('https://fonts.googleapis.com'));
+
+    const sandboxRule = cfg.headers.find((h) => h.source === '/api/sandbox-frame');
+    assert.ok(sandboxRule, 'Expected isolated /api/sandbox-frame headers rule');
+    const sbMap = new Map(sandboxRule.headers.map((h) => [h.key.toLowerCase(), h.value]));
+    assert.ok((sbMap.get('content-security-policy') ?? '').includes("connect-src 'none'"));
   });
 });

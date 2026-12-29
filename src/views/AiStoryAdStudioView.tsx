@@ -14,6 +14,12 @@ import {
   saveWorkspaceArtifact,
   type WorkspaceArtifactRow,
 } from '../lib/supabase/artifacts';
+import {
+  buildWorkspaceHeaders,
+  getActiveWorkspaceId,
+  isWorkspaceForbiddenResponse,
+  notifyWorkspaceForbidden,
+} from '../lib/workspace/activeWorkspace';
 import type { Json } from '../lib/supabase/types';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { StructuredReport } from '../utils/exportEngine';
@@ -204,12 +210,10 @@ export function AiStoryAdStudioView({
         return;
       }
 
+      const activeWsId = getActiveWorkspaceId();
       const response = await fetch('/api/ai/generate', {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          Authorization: `Bearer ${token}`,
-        },
+        headers: buildWorkspaceHeaders(token, activeWsId),
         body: JSON.stringify({
           mode,
           product: product.trim(),
@@ -226,6 +230,9 @@ export function AiStoryAdStudioView({
         | null;
 
       if (!response.ok || !body || !Array.isArray(body.items)) {
+        if (isWorkspaceForbiddenResponse(response.status, body?.code)) {
+          notifyWorkspaceForbidden({ code: body?.code, message: body?.error, workspaceId: activeWsId });
+        }
         const message =
           body?.error || `${t.phase2.aiCopy.errorPrefix} (HTTP ${response.status})`;
         setErrorMsg(message);

@@ -9,6 +9,7 @@ import {
   canChangeMemberRole,
   isValidWorkspaceRole,
   parsePublicAccountType,
+  PRIVILEGED_ROLES,
 } from '../../src/utils/rolePolicy.ts';
 import type { UserRole } from '../../src/types/auth.ts';
 
@@ -310,7 +311,7 @@ export function createWorkspaceRouter(): Router {
    */
   router.get(
     '/audit-events',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;
@@ -353,7 +354,7 @@ export function createWorkspaceRouter(): Router {
    */
   router.get(
     '/invitations',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;
@@ -390,7 +391,7 @@ export function createWorkspaceRouter(): Router {
    */
   router.post(
     '/invitations',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;
@@ -472,7 +473,7 @@ export function createWorkspaceRouter(): Router {
    */
   router.patch(
     '/invitations/:invitationId',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;
@@ -575,7 +576,7 @@ export function createWorkspaceRouter(): Router {
    */
   router.post(
     '/signoffs',
-    requireWorkspaceRole(['super_admin', 'admin_trainer']),
+    requireWorkspaceRole(PRIVILEGED_ROLES),
     async (req: Request, res: Response) => {
       const workspaceUser = req.workspaceUser;
       const client = req.supabaseUserClient;

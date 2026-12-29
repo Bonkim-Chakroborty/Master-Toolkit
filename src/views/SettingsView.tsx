@@ -5,11 +5,19 @@ import {
   Database,
   Globe,
   KeyRound,
+  Lock,
   RefreshCw,
   ShieldCheck,
   Sparkles,
 } from 'lucide-react';
 import { useAuth } from '../lib/auth/AuthContext';
+import { getActiveSessionAccessToken } from '../lib/supabase/artifacts';
+import {
+  buildWorkspaceHeaders,
+  getActiveWorkspaceId,
+  isWorkspaceForbiddenResponse,
+  notifyWorkspaceForbidden,
+} from '../lib/workspace/activeWorkspace';
 import { useI18n } from '../i18n/I18nContext';
 import { copyTextToClipboard } from '../utils/clipboard';
 import type { DisplayDensity } from '../lib/useWorkspacePreferences';
@@ -27,7 +35,11 @@ type MigrationTabKey =
   | 'phase2'
   | 'phase3'
   | 'owner_proposal'
-  | 'proposal_005';
+  | 'proposal_005'
+  | 'proposal_006'
+  | 'proposal_007'
+  | 'proposal_008'
+  | 'proposal_009';
 
 interface VerifyTableEntry {
   name: string;
@@ -56,7 +68,8 @@ interface SettingsViewProps {
 
 export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
   const { locale, setLocale, t } = useI18n();
-  const { health } = useAuth();
+  const { health, activeRole, user, activeWorkspaceId } = useAuth();
+  const isSuperAdmin = activeRole === 'super_admin';
   const [migrationTab, setMigrationTab] = useState<MigrationTabKey>('phase1');
   const [sql, setSql] = useState<string>('');
   const [sqlFilename, setSqlFilename] = useState<string>('001_phase1_foundation.sql');
@@ -70,6 +83,7 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
   const [verifyError, setVerifyError] = useState<string | null>(null);
 
   useEffect(() => {
+    if (!isSuperAdmin) return;
     let active = true;
     fetch('/api/ai/status', { cache: 'no-store' })
       .then(async (res) => {
@@ -85,36 +99,78 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
     return () => {
       active = false;
     };
-  }, []);
+  }, [isSuperAdmin]);
 
   useEffect(() => {
+    if (!isSuperAdmin) return;
     let active = true;
+    if (!user) {
+      setSql('');
+      setSqlError(
+        locale === 'bn'
+          ? 'মাইগ্রেশন SQL প্রিভিউ দেখতে অনুগ্রহ করে Super Admin অ্যাকাউন্ট দিয়ে সাইন ইন করুন।'
+          : 'Sign in with a verified Super Admin account to preview SQL migrations.'
+      );
+      return;
+    }
     const endpointMap: Record<MigrationTabKey, string> = {
       phase1: '/api/migrations/phase1',
       phase2: '/api/migrations/phase2',
       phase3: '/api/migrations/phase3',
       owner_proposal: '/api/migrations/owner-proposal',
       proposal_005: '/api/migrations/trainer-directory-proposal',
+      proposal_006: '/api/migrations/assessments-proposal',
+      proposal_007: '/api/migrations/training-proposal',
+      proposal_008: '/api/migrations/protect-last-super-admin-proposal',
+      proposal_009: '/api/migrations/restrict-global-tools-proposal',
     };
     const endpoint = endpointMap[migrationTab];
     setSql('');
-    fetch(endpoint)
-      .then(async (res) => {
-        if (!res.ok) throw new Error('Failed to load migration');
-        const data = (await res.json()) as { filename: string; sql: string };
+    setSqlError(null);
+    getActiveSessionAccessToken()
+      .then(async (token) => {
+        if (!token) {
+          if (active) {
+            setSqlError(
+              locale === 'bn'
+                ? 'মাইগ্রেশন SQL প্রিভিউ দেখতে অনুগ্রহ করে Super Admin অ্যাকাউন্ট দিয়ে সাইন ইন করুন।'
+                : 'Sign in with a verified Super Admin account to preview SQL migrations.'
+            );
+          }
+          return;
+        }
+        const wsId = activeWorkspaceId ?? getActiveWorkspaceId();
+        const res = await fetch(endpoint, {
+          headers: buildWorkspaceHeaders(token, wsId),
+          cache: 'no-store',
+        });
+        const data = (await res.json().catch(() => ({}))) as {
+          filename?: string;
+          sql?: string;
+          error?: string;
+          code?: string;
+        };
+        if (!res.ok) {
+          if (isWorkspaceForbiddenResponse(res.status, data.code)) {
+            notifyWorkspaceForbidden({ code: data.code, message: data.error, workspaceId: wsId });
+          }
+          throw new Error(data.error || 'Failed to load migration');
+        }
         if (active) {
-          setSqlFilename(data.filename);
-          setSql(data.sql);
+          setSqlFilename(data.filename ?? '');
+          setSql(data.sql ?? '');
           setSqlError(null);
         }
       })
-      .catch(() => {
-        if (active) setSqlError(t.settings.migrationError);
+      .catch((err) => {
+        if (active) {
+          setSqlError(err instanceof Error && err.message ? err.message : t.settings.migrationError);
+        }
       });
     return () => {
       active = false;
     };
-  }, [migrationTab, t.settings.migrationError]);
+  }, [activeWorkspaceId, isSuperAdmin, locale, migrationTab, t.settings.migrationError, user]);
 
   const handleVerifyConnection = async () => {
     setVerifying(true);
@@ -270,6 +326,23 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
         </div>
       </section>
 
+      {!isSuperAdmin ? (
+        <section className="rounded-xl border border-[#E2E8F0] bg-white p-8 text-center max-w-xl">
+          <Lock className="w-6 h-6 text-[#B45309] mx-auto" aria-hidden="true" />
+          <h2 className="text-base font-semibold text-[#0F172A] mt-3">
+            {t.phase2.common.restrictedTitle}
+          </h2>
+          <p className="text-sm text-[#475569] mt-2">
+            {locale === 'bn'
+              ? 'সিস্টেম কনফিগারেশন, ডাটাবেস যাচাই এবং মাইগ্রেশন প্রিভিউ শুধুমাত্র Super Admin ভূমিকার জন্য সংরক্ষিত।'
+              : 'System configuration, database verification, and migration previews are restricted to Super Admin accounts.'}
+          </p>
+          <p className="text-xs font-mono text-[#64748B] mt-3">
+            {t.phase2.exports.activeRoleLabel} {activeRole}
+          </p>
+        </section>
+      ) : (
+        <>
       {/* Supabase Readiness + Live Connection Test */}
       <section className="bg-white border border-[#E2E8F0] rounded-xl overflow-hidden">
         <div className="p-5 sm:p-6 border-b border-[#F1F5F9] flex flex-col sm:flex-row sm:items-start sm:justify-between gap-4">
@@ -513,7 +586,17 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
             </p>
             <div className="inline-flex flex-wrap items-center gap-1 p-1 bg-[#F1F5F9] rounded-lg border border-[#E2E8F0]">
               {(
-                ['phase1', 'phase2', 'phase3', 'owner_proposal', 'proposal_005'] as const
+                [
+                  'phase1',
+                  'phase2',
+                  'phase3',
+                  'owner_proposal',
+                  'proposal_005',
+                  'proposal_006',
+                  'proposal_007',
+                  'proposal_008',
+                  'proposal_009',
+                ] as const
               ).map((tabKey) => {
                 const labels: Record<MigrationTabKey, string> = {
                   phase1: t.settings.migrationPhase1Tab,
@@ -521,6 +604,10 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
                   phase3: t.settings.migrationPhase3Tab,
                   owner_proposal: t.settings.migrationOwnerProposalTab,
                   proposal_005: t.settings.migrationProposal005Tab,
+                  proposal_006: t.settings.migrationProposal006Tab,
+                  proposal_007: t.settings.migrationProposal007Tab,
+                  proposal_008: t.settings.migrationProposal008Tab,
+                  proposal_009: t.settings.migrationProposal009Tab,
                 };
                 return (
                   <button
@@ -540,7 +627,12 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
             </div>
             <p className="font-mono text-xs text-[#475569]">
               supabase/
-              {migrationTab === 'owner_proposal' || migrationTab === 'proposal_005'
+              {migrationTab === 'owner_proposal' ||
+              migrationTab === 'proposal_005' ||
+              migrationTab === 'proposal_006' ||
+              migrationTab === 'proposal_007' ||
+              migrationTab === 'proposal_008' ||
+              migrationTab === 'proposal_009'
                 ? 'proposals'
                 : 'migrations'}
               /{sqlFilename}
@@ -579,6 +671,8 @@ export function SettingsView({ density, onChangeDensity }: SettingsViewProps) {
           )}
         </div>
       </section>
+        </>
+      )}
     </div>
   );
 }

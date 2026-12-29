@@ -641,9 +641,10 @@ describe('Protected Express endpoints', () => {
       }
 
       const proposalRes = await requestJson(server, 'GET', '/api/migrations/assessments-proposal');
-      assert.equal(proposalRes.status, 200);
-      assert.equal(proposalRes.body.filename, '006_quiz_assessments_and_invitations_proposal.sql');
-      assert.match(String(proposalRes.body.sql), /assessment_quizzes/);
+      assert.ok(
+        proposalRes.status === 401 || proposalRes.status === 503,
+        `GET /api/migrations/assessments-proposal must fail closed unauthenticated (got ${proposalRes.status})`
+      );
     } finally {
       await new Promise<void>((resolve) => server.close(() => resolve()));
     }

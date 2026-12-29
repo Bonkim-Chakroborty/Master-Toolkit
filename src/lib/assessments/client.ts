@@ -1,4 +1,10 @@
 import { getActiveSessionAccessToken } from '../supabase/artifacts';
+import {
+  buildWorkspaceHeaders,
+  getActiveWorkspaceId,
+  isWorkspaceForbiddenResponse,
+  notifyWorkspaceForbidden,
+} from '../workspace/activeWorkspace';
 import type {
   AnswerValue,
   QuizQuestionRecord,
@@ -63,23 +69,25 @@ async function callAssessmentApi<T>(
     return { ok: false, error: 'Sign in required.', code: 'AUTH_REQUIRED' };
   }
   try {
+    const activeWorkspaceId = getActiveWorkspaceId();
     const res = await fetch(path, {
       ...init,
-      headers: {
-        'Content-Type': 'application/json',
-        Authorization: `Bearer ${token}`,
-        ...(init.headers ?? {}),
-      },
+      headers: buildWorkspaceHeaders(token, activeWorkspaceId, init.headers),
     });
     const body = (await res.json().catch(() => ({}))) as Record<string, unknown>;
     if (!res.ok) {
+      const code = typeof body.code === 'string' ? body.code : undefined;
+      const error = typeof body.error === 'string' ? body.error : `Request failed (${res.status}).`;
+      if (isWorkspaceForbiddenResponse(res.status, code)) {
+        notifyWorkspaceForbidden({ code, message: error, workspaceId: activeWorkspaceId });
+      }
       return {
         ok: false,
-        error: typeof body.error === 'string' ? body.error : `Request failed (${res.status}).`,
+        error,
         errors: Array.isArray(body.errors)
           ? body.errors.filter((x): x is string => typeof x === 'string')
           : undefined,
-        code: typeof body.code === 'string' ? body.code : undefined,
+        code,
         proposalFile: typeof body.proposalFile === 'string' ? body.proposalFile : undefined,
       };
     }

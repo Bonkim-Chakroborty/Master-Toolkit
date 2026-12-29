@@ -20,6 +20,7 @@ import { createAssessmentRouter } from './routes/assessmentRoutes.ts';
 import { createTrainingRouter } from './routes/trainingRoutes.ts';
 import { createValidatorRouter } from './routes/validatorRoutes.ts';
 import { verifyIpRateLimiter } from './lib/rateLimit.ts';
+import { requireWorkspaceRole } from './lib/supabaseAuth.ts';
 import type { BackendHealthStatus, UserRole } from '../src/types/auth.ts';
 import type { ToolCategory, ToolPhase } from '../src/types/tools.ts';
 
@@ -152,12 +153,7 @@ export function createApp() {
   // Live read-only Supabase connectivity & Phase 1 table verification
   // Never returns secrets, tokens, URLs, or row data.
   app.get('/api/supabase/verify', async (req: Request, res: Response) => {
-    const clientIp =
-      (typeof req.headers['x-forwarded-for'] === 'string'
-        ? req.headers['x-forwarded-for'].split(',')[0]?.trim()
-        : '') ||
-      req.ip ||
-      'unknown';
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
     const limit = verifyIpRateLimiter.check(clientIp);
     if (!limit.allowed) {
       res.setHeader('Retry-After', String(limit.retryAfterSeconds));
@@ -405,34 +401,52 @@ export function createApp() {
     res.json({ phases: APPROVED_ROADMAP });
   });
 
-  // Safe static SQL migration readers (strictly confined to supabase/migrations)
-  app.get('/api/migrations/phase1', (_req: Request, res: Response) => {
+  // Protected static SQL migration readers (super_admin only; strictly confined to supabase/)
+  const requireSuperAdmin = requireWorkspaceRole(['super_admin']);
+
+  app.get('/api/migrations/phase1', requireSuperAdmin, (_req: Request, res: Response) => {
     serveMigrationFile('001_phase1_foundation.sql', res);
   });
 
-  app.get('/api/migrations/phase2', (_req: Request, res: Response) => {
+  app.get('/api/migrations/phase2', requireSuperAdmin, (_req: Request, res: Response) => {
     serveMigrationFile('002_phase2_workspace_artifacts.sql', res);
   });
 
-  app.get('/api/migrations/phase3', (_req: Request, res: Response) => {
+  app.get('/api/migrations/phase3', requireSuperAdmin, (_req: Request, res: Response) => {
     serveMigrationFile('003_phase3_workspace_bootstrap_proposal.sql', res);
   });
 
-  app.get('/api/migrations/owner-proposal', (_req: Request, res: Response) => {
+  app.get('/api/migrations/owner-proposal', requireSuperAdmin, (_req: Request, res: Response) => {
     serveProposalFile('004_owner_provisioning_and_onboarding.sql', res);
   });
 
-  app.get('/api/migrations/trainer-directory-proposal', (_req: Request, res: Response) => {
+  app.get('/api/migrations/trainer-directory-proposal', requireSuperAdmin, (_req: Request, res: Response) => {
     serveProposalFile('005_trainer_signoff_and_member_display_proposal.sql', res);
   });
 
-  app.get('/api/migrations/assessments-proposal', (_req: Request, res: Response) => {
+  app.get('/api/migrations/assessments-proposal', requireSuperAdmin, (_req: Request, res: Response) => {
     serveProposalFile('006_quiz_assessments_and_invitations_proposal.sql', res);
   });
 
-  app.get('/api/migrations/training-proposal', (_req: Request, res: Response) => {
+  app.get('/api/migrations/training-proposal', requireSuperAdmin, (_req: Request, res: Response) => {
     serveProposalFile('007_training_operations_proposal.sql', res);
   });
+
+  app.get(
+    '/api/migrations/protect-last-super-admin-proposal',
+    requireSuperAdmin,
+    (_req: Request, res: Response) => {
+      serveProposalFile('008_protect_last_super_admin_proposal.sql', res);
+    }
+  );
+
+  app.get(
+    '/api/migrations/restrict-global-tools-proposal',
+    requireSuperAdmin,
+    (_req: Request, res: Response) => {
+      serveProposalFile('009_restrict_global_tools_catalog_proposal.sql', res);
+    }
+  );
 
   // Authoritative session role verification & public signup policy validation
   app.use('/api/auth', createAuthRoleRouter());
@@ -445,6 +459,66 @@ export function createApp() {
 
   // Protected training operations routes (Proposal 007 aware, RLS-enforced)
   app.use('/api/training', createTrainingRouter());
+
+  // Isolated HTML sandbox shell for Live Code Preview (keeps parent app CSP strict script-src 'self')
+  app.get('/api/sandbox-frame', (_req: Request, res: Response) => {
+    res.setHeader('Content-Type', 'text/html; charset=utf-8');
+    res.setHeader(
+      'Content-Security-Policy',
+      "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; img-src data: https:; font-src data: https:; connect-src 'none'; frame-ancestors 'self'; base-uri 'none'; form-action 'none'"
+    );
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('Referrer-Policy', 'no-referrer');
+    res.setHeader('Cache-Control', 'no-store');
+    res.send(`<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<style id="mt-sandbox-style"></style>
+</head>
+<body>
+<script>
+(function () {
+  var CHANNEL = '';
+  var rendered = false;
+  function reportError(msg) {
+    if (!CHANNEL) return;
+    parent.postMessage({ channel: CHANNEL, kind: 'error', message: String(msg || 'Runtime error') }, '*');
+  }
+  window.addEventListener('error', function (e) {
+    reportError(e && e.message ? e.message : 'Runtime error');
+  });
+  window.addEventListener('unhandledrejection', function (e) {
+    reportError(e && e.reason ? e.reason : 'Unhandled promise rejection');
+  });
+  window.addEventListener('message', function (event) {
+    if (event.source !== window.parent) return;
+    var data = event.data;
+    if (!data || typeof data !== 'object' || data.kind !== 'render' || rendered) return;
+    if (typeof data.channel !== 'string' || !data.channel) return;
+    rendered = true;
+    CHANNEL = data.channel;
+    var styleEl = document.getElementById('mt-sandbox-style');
+    if (styleEl) styleEl.textContent = String(data.css || '');
+    document.body.innerHTML = String(data.html || '');
+    var jsCode = String(data.js || '').trim();
+    if (jsCode) {
+      try {
+        var scriptEl = document.createElement('script');
+        scriptEl.textContent = '(function(){try{' + jsCode + '\\n}catch(err){parent.postMessage({channel:' + JSON.stringify(CHANNEL) + ',kind:\"error\",message:err&&err.message?err.message:String(err)},\"*\");}})();';
+        document.body.appendChild(scriptEl);
+      } catch (err) {
+        reportError(err && err.message ? err.message : err);
+      }
+    }
+  });
+  parent.postMessage({ kind: 'mt-sandbox-ready' }, '*');
+})();
+</script>
+</body>
+</html>`);
+  });
 
   // SSRF-hardened validator fetch & Meta Graph API status check
   app.use('/api/validators', createValidatorRouter());

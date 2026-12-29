@@ -88,7 +88,7 @@ create index if not exists idx_assessment_quizzes_workspace_status
 create or replace function public.protect_and_timestamp_assessment_quiz()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   if auth.uid() is null then
@@ -290,7 +290,7 @@ create index if not exists idx_assessment_questions_quiz_order
 create or replace function public.protect_and_timestamp_assessment_question()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   if auth.uid() is null then
@@ -447,7 +447,7 @@ create index if not exists idx_assessment_assignments_workspace_student
 create or replace function public.protect_and_timestamp_assessment_assignment()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   if auth.uid() is null then
@@ -643,7 +643,7 @@ create index if not exists idx_assessment_submissions_workspace_student
 create or replace function public.protect_and_timestamp_assessment_submission()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   if tg_op = 'INSERT' then
@@ -1284,7 +1284,7 @@ create index if not exists idx_workspace_invitations_workspace_status
 create or replace function public.protect_and_timestamp_workspace_invitation()
 returns trigger
 language plpgsql
-set search_path = public
+set search_path = public, pg_temp
 as $$
 begin
   if auth.uid() is null then
@@ -1425,3 +1425,31 @@ create policy "invitations_update_role_scoped"
   );
 
 commit;
+
+-- =============================================================================
+-- Safe Rollback Instructions (Manual Review Only — Do NOT run blindly)
+-- =============================================================================
+-- To pause Proposal 006 RPCs and triggers WITHOUT deleting quiz, submission, or invitation rows:
+--   begin;
+--     drop function if exists public.get_student_quiz_questions(uuid);
+--     drop function if exists public.submit_student_quiz_attempt(uuid, jsonb);
+--     drop function if exists public.get_my_quiz_submissions(uuid);
+--     drop function if exists public.get_trainer_quiz_submissions(uuid);
+--     drop function if exists public.get_trainer_quiz_submission_by_id(uuid);
+--     drop function if exists public.save_trainer_submission_grade(
+--       uuid, jsonb, numeric, numeric, numeric, numeric, numeric, boolean, text, text
+--     );
+--     drop trigger if exists trg_assessment_quizzes_before_write on public.assessment_quizzes;
+--     drop trigger if exists trg_assessment_questions_before_write on public.assessment_questions;
+--     drop trigger if exists trg_assessment_assignments_before_write on public.assessment_assignments;
+--     drop trigger if exists trg_assessment_submissions_before_write on public.assessment_submissions;
+--     drop trigger if exists trg_workspace_invitations_before_write on public.workspace_invitations;
+--     drop function if exists public.protect_and_timestamp_assessment_quiz();
+--     drop function if exists public.protect_and_timestamp_assessment_question();
+--     drop function if exists public.protect_and_timestamp_assessment_assignment();
+--     drop function if exists public.protect_and_timestamp_assessment_submission();
+--     drop function if exists public.protect_and_timestamp_workspace_invitation();
+--     drop policy if exists "invitations_update_role_scoped" on public.workspace_invitations;
+--   commit;
+-- Export rows before ever dropping tables: assessment_submissions, assessment_assignments,
+-- assessment_questions, assessment_quizzes, and workspace_invitations.

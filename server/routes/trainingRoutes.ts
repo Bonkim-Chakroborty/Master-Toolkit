@@ -2,19 +2,31 @@ import { Router, type Request, type Response } from 'express';
 import { z } from 'zod';
 import { createClient } from '@supabase/supabase-js';
 import { requireWorkspaceRole } from '../lib/supabaseAuth.ts';
-import type { UserRole } from '../../src/types/auth.ts';
+import { certVerifyIpRateLimiter } from '../lib/rateLimit.ts';
+import { ALL_WORKSPACE_ROLES, PRIVILEGED_ROLES } from '../../src/utils/rolePolicy.ts';
 
-const ALL_ROLES: readonly UserRole[] = [
-  'super_admin',
-  'admin_trainer',
-  'team_member',
-  'student_viewer',
-];
-const TRAINER_ROLES: readonly UserRole[] = ['super_admin', 'admin_trainer'];
+const ALL_ROLES = ALL_WORKSPACE_ROLES;
+const TRAINER_ROLES = PRIVILEGED_ROLES;
 const PROPOSAL_007 = 'supabase/proposals/007_training_operations_proposal.sql';
 
 const uuidSchema = z.string().uuid();
 const dateSchema = z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional().nullable();
+const safeHttpUrlSchema = z
+  .string()
+  .trim()
+  .max(1000)
+  .refine(
+    (val) => {
+      if (!val) return true;
+      try {
+        const parsed = new URL(val);
+        return parsed.protocol === 'https:' || parsed.protocol === 'http:';
+      } catch {
+        return false;
+      }
+    },
+    { message: 'URL must use http:// or https:// protocol.' }
+  );
 
 function isMigrationMissing(err: { code?: string; message?: string } | null | undefined): boolean {
   if (!err) return false;
@@ -41,7 +53,13 @@ function handleDbError(res: Response, err: { code?: string; message?: string }, 
     return;
   }
   const status =
-    err.code === '42501' ? 403 : err.code === '23505' ? 409 : err.code === '22023' || err.code === '23503' ? 400 : 502;
+    err.code === '42501'
+      ? 403
+      : err.code === '23505'
+        ? 409
+        : err.code === '22023' || err.code === '23503' || err.code === '23514'
+          ? 400
+          : 502;
   res.status(status).json({
     error: err.message || fallback,
     code:
@@ -49,7 +67,7 @@ function handleDbError(res: Response, err: { code?: string; message?: string }, 
         ? 'FORBIDDEN'
         : err.code === '23505'
           ? 'DUPLICATE_RECORD'
-          : err.code === '22023' || err.code === '23503'
+          : err.code === '22023' || err.code === '23503' || err.code === '23514'
             ? 'VALIDATION_ERROR'
             : 'DATABASE_ERROR',
   });
@@ -106,7 +124,7 @@ const homeworkSchema = z.object({
 
 const hwSubmitSchema = z.object({
   content: z.string().max(8000).optional().default(''),
-  attachmentUrl: z.string().max(1000).optional().default(''),
+  attachmentUrl: safeHttpUrlSchema.optional().default(''),
 });
 
 const hwGradeSchema = z.object({
@@ -128,6 +146,10 @@ const certificateSchema = z.object({
   templateKey: z.enum(['classic', 'modern', 'minimal']).optional().default('classic'),
 });
 
+const certStatusSchema = z.object({
+  status: z.enum(['issued', 'revoked']),
+});
+
 const examSchema = z.object({
   batchId: z.string().uuid().optional().nullable(),
   name: z.string().trim().min(2).max(160),
@@ -137,6 +159,7 @@ const examSchema = z.object({
   instructions: z.string().max(3000).optional().default(''),
   passPercent: z.number().min(0).max(100).optional().default(40),
   rankEnabled: z.boolean().optional().default(false),
+  resultsReleased: z.boolean().optional().default(false),
   subjects: z
     .array(
       z.object({
@@ -151,6 +174,10 @@ const examSchema = z.object({
     .default([]),
 });
 
+const examReleaseSchema = z.object({
+  resultsReleased: z.boolean(),
+});
+
 const admitCardSchema = z.object({
   examId: z.string().uuid(),
   studentId: z.string().uuid(),
@@ -163,19 +190,24 @@ const marksBulkSchema = z.object({
   examId: z.string().uuid(),
   entries: z
     .array(
-      z.object({
-        subjectId: z.string().uuid(),
-        studentId: z.string().uuid(),
-        obtainedMarks: z.number().min(0).max(1000).nullable(),
-        isAbsent: z.boolean().optional().default(false),
-        isIncomplete: z.boolean().optional().default(false),
-      })
+      z
+        .object({
+          subjectId: z.string().uuid(),
+          studentId: z.string().uuid(),
+          obtainedMarks: z.number().min(0).max(1000).nullable(),
+          isAbsent: z.boolean().optional().default(false),
+          isIncomplete: z.boolean().optional().default(false),
+        })
+        .refine((e) => !(e.isAbsent && e.isIncomplete), {
+          message: 'A mark entry cannot be both absent and incomplete.',
+        })
     )
     .min(1)
     .max(500),
 });
 
 const attachmentSchema = z.object({
+  studentUserId: z.string().uuid().optional().nullable(),
   organizationName: z.string().trim().min(2).max(160),
   supervisorName: z.string().max(140).optional().default(''),
   supervisorRole: z.string().max(120).optional().default(''),
@@ -192,8 +224,18 @@ const attachmentSchema = z.object({
 export function createTrainingRouter(): Router {
   const router = Router();
 
-  // Public-safe certificate verification endpoint (non-sensitive fields only)
+  // Public-safe certificate verification endpoint (rate-limited, non-sensitive fields only)
   router.get('/certificates/verify/:code', async (req: Request, res: Response) => {
+    const clientIp = req.ip || req.socket.remoteAddress || 'unknown';
+    const limit = certVerifyIpRateLimiter.check(clientIp);
+    if (!limit.allowed) {
+      res.setHeader('Retry-After', String(limit.retryAfterSeconds));
+      res.status(429).json({
+        error: `Too many verification attempts. Retry in ${limit.retryAfterSeconds} seconds.`,
+        code: 'RATE_LIMITED',
+      });
+      return;
+    }
     const code = (req.params.code ?? '').trim();
     if (code.length < 6 || code.length > 64) {
       res.status(400).json({ error: 'Invalid certificate code format.', code: 'VALIDATION_ERROR' });
@@ -245,6 +287,10 @@ export function createTrainingRouter(): Router {
       return;
     }
     const d = parsed.data;
+    if (d.startDate && d.endDate && d.endDate < d.startDate) {
+      res.status(400).json({ error: 'End date cannot precede start date.', code: 'VALIDATION_ERROR' });
+      return;
+    }
     const { data, error } = await req.supabaseUserClient!
       .from('training_batches')
       .insert({
@@ -354,7 +400,7 @@ export function createTrainingRouter(): Router {
     res.status(201).json({ student: data });
   });
 
-  // Attendance
+  // Attendance (explicit INSERT / narrow-column UPDATE to respect column-level grants)
   router.get('/attendance', requireWorkspaceRole(ALL_ROLES), async (req: Request, res: Response) => {
     let query = req.supabaseUserClient!
       .from('training_attendance')
@@ -377,25 +423,96 @@ export function createTrainingRouter(): Router {
       return;
     }
     const d = parsed.data;
-    const rows = d.entries.map((entry) => ({
-      workspace_id: req.workspaceUser!.workspaceId,
-      batch_id: d.batchId,
-      student_id: entry.studentId,
-      attendance_date: d.attendanceDate,
-      session_label: d.sessionLabel,
-      status: entry.status,
-      note: entry.note,
-      created_by: req.workspaceUser!.userId,
-    }));
     const client = req.supabaseUserClient!;
-    const result = d.allowOverwrite
-      ? await client
-          .from('training_attendance')
-          .upsert(rows, { onConflict: 'workspace_id,batch_id,student_id,attendance_date,session_label' })
-          .select('*')
-      : await client.from('training_attendance').insert(rows).select('*');
-    if (result.error) return handleDbError(res, result.error, 'Unable to save attendance.');
-    res.status(201).json({ attendance: result.data ?? [] });
+    const wsId = req.workspaceUser!.workspaceId;
+    const normalizedSession = d.sessionLabel.trim().toLowerCase() || 'default';
+
+    // Read existing rows for this batch/date/session so we never trigger .upsert() on immutable cols
+    const { data: existingRows, error: fetchErr } = await client
+      .from('training_attendance')
+      .select('id, student_id')
+      .eq('workspace_id', wsId)
+      .eq('batch_id', d.batchId)
+      .eq('attendance_date', d.attendanceDate)
+      .eq('session_label', normalizedSession);
+    if (fetchErr) return handleDbError(res, fetchErr, 'Unable to check existing attendance.');
+
+    const existingByStudent = new Map<string, string>();
+    for (const row of existingRows ?? []) {
+      existingByStudent.set(String(row.student_id), String(row.id));
+    }
+
+    const toInsert: Array<Record<string, unknown>> = [];
+    const toUpdate: Array<{ id: string; status: string; note: string }> = [];
+    const failed: Array<{ studentId: string; error: string }> = [];
+
+    for (const entry of d.entries) {
+      const existingId = existingByStudent.get(entry.studentId);
+      if (existingId) {
+        if (!d.allowOverwrite) {
+          failed.push({ studentId: entry.studentId, error: 'Duplicate attendance record already exists.' });
+        } else {
+          toUpdate.push({ id: existingId, status: entry.status, note: entry.note });
+        }
+      } else {
+        toInsert.push({
+          workspace_id: wsId,
+          batch_id: d.batchId,
+          student_id: entry.studentId,
+          attendance_date: d.attendanceDate,
+          session_label: normalizedSession,
+          status: entry.status,
+          note: entry.note,
+          created_by: req.workspaceUser!.userId,
+        });
+      }
+    }
+
+    const saved: unknown[] = [];
+    let inserted = 0;
+    let updated = 0;
+
+    if (toInsert.length > 0) {
+      const { data: insData, error: insErr } = await client
+        .from('training_attendance')
+        .insert(toInsert)
+        .select('*');
+      if (insErr) return handleDbError(res, insErr, 'Unable to insert attendance.');
+      inserted = insData?.length ?? 0;
+      saved.push(...(insData ?? []));
+    }
+
+    for (const u of toUpdate) {
+      const { data: updData, error: updErr } = await client
+        .from('training_attendance')
+        .update({ status: u.status, note: u.note })
+        .eq('id', u.id)
+        .eq('workspace_id', wsId)
+        .select('*')
+        .maybeSingle();
+      if (updErr) {
+        failed.push({ studentId: u.id, error: updErr.message });
+      } else if (updData) {
+        updated += 1;
+        saved.push(updData);
+      }
+    }
+
+    if (saved.length === 0 && failed.length > 0) {
+      res.status(409).json({
+        error: failed[0].error,
+        code: 'DUPLICATE_RECORD',
+        failed,
+      });
+      return;
+    }
+
+    res.status(inserted > 0 ? 201 : 200).json({
+      attendance: saved,
+      inserted,
+      updated,
+      failed,
+    });
   });
 
   // Homework
@@ -442,7 +559,7 @@ export function createTrainingRouter(): Router {
     const id = uuidSchema.safeParse(req.params.id);
     const parsed = hwSubmitSchema.safeParse(req.body);
     if (!id.success || !parsed.success) {
-      res.status(400).json({ error: 'Invalid submission payload.', code: 'VALIDATION_ERROR' });
+      res.status(400).json({ error: 'Invalid submission payload. Attachment URL must be http(s).', code: 'VALIDATION_ERROR' });
       return;
     }
     const { data, error } = await req.supabaseUserClient!
@@ -458,6 +575,32 @@ export function createTrainingRouter(): Router {
       .single();
     if (error) return handleDbError(res, error, 'Unable to submit homework.');
     res.status(201).json({ submission: data });
+  });
+
+  router.patch('/homework/:id/resubmit', requireWorkspaceRole(ALL_ROLES), async (req: Request, res: Response) => {
+    const id = uuidSchema.safeParse(req.params.id);
+    const parsed = hwSubmitSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'Invalid resubmission payload. Attachment URL must be http(s).', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const { data, error } = await req.supabaseUserClient!
+      .from('training_homework_submissions')
+      .update({
+        content: parsed.data.content,
+        attachment_url: parsed.data.attachmentUrl,
+      })
+      .eq('homework_id', id.data)
+      .eq('workspace_id', req.workspaceUser!.workspaceId)
+      .eq('student_user_id', req.workspaceUser!.userId)
+      .select('*')
+      .maybeSingle();
+    if (error) return handleDbError(res, error, 'Unable to resubmit homework.');
+    if (!data) {
+      res.status(404).json({ error: 'Existing submission not found for resubmission.', code: 'NOT_FOUND' });
+      return;
+    }
+    res.json({ submission: data });
   });
 
   router.patch('/homework/submissions/:id/grade', requireWorkspaceRole(TRAINER_ROLES), async (req: Request, res: Response) => {
@@ -510,7 +653,7 @@ export function createTrainingRouter(): Router {
         workspace_id: req.workspaceUser!.workspaceId,
         batch_id: d.batchId ?? null,
         student_id: d.studentId ?? null,
-        certificate_code: d.certificateCode.toUpperCase(),
+        certificate_code: d.certificateCode.trim().toUpperCase(),
         institution_name: d.institutionName,
         student_name: d.studentName,
         course_title: d.courseTitle,
@@ -524,6 +667,28 @@ export function createTrainingRouter(): Router {
       .single();
     if (error) return handleDbError(res, error, 'Unable to issue certificate.');
     res.status(201).json({ certificate: data });
+  });
+
+  router.patch('/certificates/:id/status', requireWorkspaceRole(TRAINER_ROLES), async (req: Request, res: Response) => {
+    const id = uuidSchema.safeParse(req.params.id);
+    const parsed = certStatusSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'Invalid certificate status update.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const { data, error } = await req.supabaseUserClient!
+      .from('training_certificates')
+      .update({ status: parsed.data.status })
+      .eq('id', id.data)
+      .eq('workspace_id', req.workspaceUser!.workspaceId)
+      .select('*')
+      .maybeSingle();
+    if (error) return handleDbError(res, error, 'Unable to update certificate status.');
+    if (!data) {
+      res.status(404).json({ error: 'Certificate not found.', code: 'NOT_FOUND' });
+      return;
+    }
+    res.json({ certificate: data });
   });
 
   // Exams, Admit Cards & Marks
@@ -559,6 +724,7 @@ export function createTrainingRouter(): Router {
         instructions: d.instructions,
         pass_percent: d.passPercent,
         rank_enabled: d.rankEnabled,
+        results_released: d.resultsReleased,
         created_by: req.workspaceUser!.userId,
       })
       .select('*')
@@ -576,7 +742,7 @@ export function createTrainingRouter(): Router {
             subject_name: s.subjectName,
             subject_code: s.subjectCode,
             max_marks: s.maxMarks,
-            pass_marks: s.passMarks,
+            pass_marks: Math.min(s.passMarks, s.maxMarks),
             sort_order: idx,
             created_by: req.workspaceUser!.userId,
           }))
@@ -586,6 +752,28 @@ export function createTrainingRouter(): Router {
       subjects = subjRows ?? [];
     }
     res.status(201).json({ exam, subjects });
+  });
+
+  router.patch('/exams/:id/release', requireWorkspaceRole(TRAINER_ROLES), async (req: Request, res: Response) => {
+    const id = uuidSchema.safeParse(req.params.id);
+    const parsed = examReleaseSchema.safeParse(req.body);
+    if (!id.success || !parsed.success) {
+      res.status(400).json({ error: 'Invalid result release payload.', code: 'VALIDATION_ERROR' });
+      return;
+    }
+    const { data, error } = await req.supabaseUserClient!
+      .from('training_exams')
+      .update({ results_released: parsed.data.resultsReleased })
+      .eq('id', id.data)
+      .eq('workspace_id', req.workspaceUser!.workspaceId)
+      .select('*')
+      .maybeSingle();
+    if (error) return handleDbError(res, error, 'Unable to update result release state.');
+    if (!data) {
+      res.status(404).json({ error: 'Exam not found.', code: 'NOT_FOUND' });
+      return;
+    }
+    res.json({ exam: data });
   });
 
   router.get('/admit-cards', requireWorkspaceRole(ALL_ROLES), async (req: Request, res: Response) => {
@@ -611,7 +799,7 @@ export function createTrainingRouter(): Router {
         workspace_id: req.workspaceUser!.workspaceId,
         exam_id: d.examId,
         student_id: d.studentId,
-        admit_code: d.admitCode.toUpperCase(),
+        admit_code: d.admitCode.trim().toUpperCase(),
         roll_number: d.rollNumber,
         registration_number: d.registrationNumber,
         created_by: req.workspaceUser!.userId,
@@ -635,6 +823,7 @@ export function createTrainingRouter(): Router {
     res.json({ marks: data ?? [] });
   });
 
+  // Explicit INSERT / narrow-column UPDATE (avoids .upsert() permission failure on immutable columns)
   router.post('/marks/bulk', requireWorkspaceRole(TRAINER_ROLES), async (req: Request, res: Response) => {
     const parsed = marksBulkSchema.safeParse(req.body);
     if (!parsed.success) {
@@ -642,22 +831,84 @@ export function createTrainingRouter(): Router {
       return;
     }
     const d = parsed.data;
-    const rows = d.entries.map((entry) => ({
-      workspace_id: req.workspaceUser!.workspaceId,
-      exam_id: d.examId,
-      subject_id: entry.subjectId,
-      student_id: entry.studentId,
-      obtained_marks: entry.isAbsent || entry.isIncomplete ? null : entry.obtainedMarks,
-      is_absent: entry.isAbsent,
-      is_incomplete: entry.isIncomplete,
-      created_by: req.workspaceUser!.userId,
-    }));
-    const { data, error } = await req.supabaseUserClient!
+    const client = req.supabaseUserClient!;
+    const wsId = req.workspaceUser!.workspaceId;
+
+    const { data: existingRows, error: fetchErr } = await client
       .from('training_marks')
-      .upsert(rows, { onConflict: 'workspace_id,exam_id,subject_id,student_id' })
-      .select('*');
-    if (error) return handleDbError(res, error, 'Unable to save marks.');
-    res.status(201).json({ marks: data ?? [] });
+      .select('id, subject_id, student_id')
+      .eq('workspace_id', wsId)
+      .eq('exam_id', d.examId);
+    if (fetchErr) return handleDbError(res, fetchErr, 'Unable to check existing marks.');
+
+    const existingMap = new Map<string, string>();
+    for (const row of existingRows ?? []) {
+      existingMap.set(`${row.subject_id}|${row.student_id}`, String(row.id));
+    }
+
+    const toInsert: Array<Record<string, unknown>> = [];
+    const toUpdate: Array<{ id: string; obtained_marks: number | null; is_absent: boolean; is_incomplete: boolean }> = [];
+
+    for (const entry of d.entries) {
+      const obtained = entry.isAbsent || entry.isIncomplete ? null : entry.obtainedMarks;
+      const existingId = existingMap.get(`${entry.subjectId}|${entry.studentId}`);
+      if (existingId) {
+        toUpdate.push({
+          id: existingId,
+          obtained_marks: obtained,
+          is_absent: entry.isAbsent,
+          is_incomplete: entry.isIncomplete,
+        });
+      } else {
+        toInsert.push({
+          workspace_id: wsId,
+          exam_id: d.examId,
+          subject_id: entry.subjectId,
+          student_id: entry.studentId,
+          obtained_marks: obtained,
+          is_absent: entry.isAbsent,
+          is_incomplete: entry.isIncomplete,
+          created_by: req.workspaceUser!.userId,
+        });
+      }
+    }
+
+    const saved: unknown[] = [];
+    const failed: Array<{ id: string; error: string }> = [];
+    let inserted = 0;
+    let updated = 0;
+
+    if (toInsert.length > 0) {
+      const { data: insData, error: insErr } = await client
+        .from('training_marks')
+        .insert(toInsert)
+        .select('*');
+      if (insErr) return handleDbError(res, insErr, 'Unable to insert marks.');
+      inserted = insData?.length ?? 0;
+      saved.push(...(insData ?? []));
+    }
+
+    for (const u of toUpdate) {
+      const { data: updData, error: updErr } = await client
+        .from('training_marks')
+        .update({
+          obtained_marks: u.obtained_marks,
+          is_absent: u.is_absent,
+          is_incomplete: u.is_incomplete,
+        })
+        .eq('id', u.id)
+        .eq('workspace_id', wsId)
+        .select('*')
+        .maybeSingle();
+      if (updErr) {
+        failed.push({ id: u.id, error: updErr.message });
+      } else if (updData) {
+        updated += 1;
+        saved.push(updData);
+      }
+    }
+
+    res.status(inserted > 0 ? 201 : 200).json({ marks: saved, inserted, updated, failed });
   });
 
   // Industrial Attachment Projects
@@ -678,12 +929,19 @@ export function createTrainingRouter(): Router {
       return;
     }
     const d = parsed.data;
+    if (d.startDate && d.endDate && d.endDate < d.startDate) {
+      res.status(400).json({ error: 'End date cannot precede start date.', code: 'VALIDATION_ERROR' });
+      return;
+    }
     const isTrainer = TRAINER_ROLES.includes(req.workspaceUser!.role);
+    const targetStudentUserId =
+      isTrainer && d.studentUserId ? d.studentUserId : req.workspaceUser!.userId;
+
     const { data, error } = await req.supabaseUserClient!
       .from('training_attachment_projects')
       .insert({
         workspace_id: req.workspaceUser!.workspaceId,
-        student_user_id: req.workspaceUser!.userId,
+        student_user_id: targetStudentUserId,
         organization_name: d.organizationName,
         supervisor_name: d.supervisorName,
         supervisor_role: d.supervisorRole,

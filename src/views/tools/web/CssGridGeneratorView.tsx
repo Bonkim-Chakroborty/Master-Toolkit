@@ -1,5 +1,5 @@
 import { useMemo, useState } from 'react';
-import { Check, Copy, Download } from 'lucide-react';
+import { Check, Copy, Download, RotateCcw } from 'lucide-react';
 import { useI18n } from '../../../i18n/I18nContext';
 import { copyTextToClipboard } from '../../../utils/clipboard';
 import { downloadTxt } from '../../../utils/exportEngine';
@@ -46,7 +46,14 @@ export function CssGridGeneratorView() {
               : 'Configure columns, rows, track sizing, gap, alignment, and responsive breakpoints with instant HTML/CSS export.'}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => setCfg(PRESETS[0].cfg)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> {isBn ? 'রিসেট' : 'Reset'}
+          </button>
           <button
             type="button"
             onClick={async () => {
@@ -68,6 +75,13 @@ export function CssGridGeneratorView() {
           >
             <Download className="w-3.5 h-3.5" /> CSS
           </button>
+          <button
+            type="button"
+            onClick={() => downloadTxt('css-grid-layout.html', output.html)}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <Download className="w-3.5 h-3.5" /> HTML
+          </button>
         </div>
       </header>
 
@@ -88,7 +102,7 @@ export function CssGridGeneratorView() {
         <section className="lg:col-span-4 bg-white border border-[#E2E8F0] rounded-xl p-4 space-y-3">
           <div className="grid grid-cols-2 gap-3">
             <label className="text-xs font-medium space-y-1">
-              <span>Columns</span>
+              <span>{isBn ? 'কলাম' : 'Columns'}</span>
               <input
                 type="number"
                 min={1}
@@ -102,7 +116,7 @@ export function CssGridGeneratorView() {
               />
             </label>
             <label className="text-xs font-medium space-y-1">
-              <span>Rows</span>
+              <span>{isBn ? 'সারি' : 'Rows'}</span>
               <input
                 type="number"
                 min={1}
@@ -133,7 +147,7 @@ export function CssGridGeneratorView() {
             />
           </label>
           <label className="block text-xs font-medium space-y-1">
-            <span>Gap ({cfg.gap}px)</span>
+            <span>{isBn ? `গ্যাপ (${cfg.gap}px)` : `Gap (${cfg.gap}px)`}</span>
             <input
               type="range"
               min={0}
@@ -167,24 +181,24 @@ export function CssGridGeneratorView() {
           </div>
           <div className="grid grid-cols-2 gap-3">
             <label className="text-xs font-medium space-y-1">
-              <span>Tablet cols (≤1024px)</span>
+              <span>{isBn ? 'ট্যাবলেট কলাম (≤1024px)' : 'Tablet cols (≤1024px)'}</span>
               <input
                 type="number"
                 min={1}
                 max={6}
                 value={cfg.tabletColumns}
-                onChange={(e) => setCfg({ ...cfg, tabletColumns: Math.max(1, Number(e.target.value) || 1) })}
+                onChange={(e) => setCfg({ ...cfg, tabletColumns: Math.max(1, Math.min(6, Number(e.target.value) || 1)) })}
                 className="w-full h-9 px-2.5 rounded-lg border border-[#E2E8F0]"
               />
             </label>
             <label className="text-xs font-medium space-y-1">
-              <span>Mobile cols (≤640px)</span>
+              <span>{isBn ? 'মোবাইল কলাম (≤640px)' : 'Mobile cols (≤640px)'}</span>
               <input
                 type="number"
                 min={1}
                 max={4}
                 value={cfg.mobileColumns}
-                onChange={(e) => setCfg({ ...cfg, mobileColumns: Math.max(1, Number(e.target.value) || 1) })}
+                onChange={(e) => setCfg({ ...cfg, mobileColumns: Math.max(1, Math.min(4, Number(e.target.value) || 1)) })}
                 className="w-full h-9 px-2.5 rounded-lg border border-[#E2E8F0]"
               />
             </label>
@@ -210,7 +224,7 @@ export function CssGridGeneratorView() {
                   key={n}
                   className="min-h-[60px] rounded-lg bg-[#EFF6FF] border border-[#93C5FD] text-[#1E40AF] text-xs font-semibold flex items-center justify-center px-3 py-2"
                 >
-                  Item {n}
+                  {isBn ? `আইটেম ${n}` : `Item ${n}`}
                 </div>
               ))}
             </div>

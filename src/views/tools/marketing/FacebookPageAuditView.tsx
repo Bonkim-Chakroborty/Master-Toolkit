@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
-import { Download, Info } from 'lucide-react';
+import { Download, Info, RotateCcw } from 'lucide-react';
 import { useI18n } from '../../../i18n/I18nContext';
 import { checkMetaGraphApiStatus } from '../../../lib/supabase/trainingApi';
 import { downloadCsv, downloadJson, downloadPdf, reportToCsvString } from '../../../utils/exportEngine';
@@ -72,7 +72,20 @@ export function FacebookPageAuditView() {
               : 'Transparent weighted audit checklist with zero scraping and zero fabricated followers, reach, or engagement.'}
           </p>
         </div>
-        <div className="flex gap-2">
+        <div className="flex flex-wrap gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              setPageUrl('');
+              setStates({});
+              setManualPostsPerWeek('');
+              setManualAvgReactions('');
+              setNotes('');
+            }}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border border-[#E2E8F0] bg-white text-xs font-medium cursor-pointer"
+          >
+            <RotateCcw className="w-3.5 h-3.5" /> {isBn ? 'রিসেট' : 'Reset'}
+          </button>
           <button
             type="button"
             onClick={() => downloadCsv('facebook-page-audit.csv', reportToCsvString(report))}

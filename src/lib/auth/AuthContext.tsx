@@ -19,6 +19,13 @@ import {
 } from '../../utils/rolePolicy';
 import { getSupabaseBrowserClient, isSupabaseClientConfigured } from '../supabase/client';
 import {
+  getActiveWorkspaceId,
+  onWorkspaceForbidden,
+  resolveSelectedWorkspace,
+  setActiveWorkspaceId,
+  type WorkspaceMembershipOption,
+} from '../workspace/activeWorkspace';
+import {
   createCrossTabAuthSync,
   type AuthSyncSignalType,
   type CrossTabAuthSyncHandle,
@@ -67,6 +74,13 @@ interface AuthContextValue {
   hasWorkspaceMembership: boolean;
   requestedAccountType: PublicAccountType | null;
   roleLookupError: string | null;
+  memberships: WorkspaceMembershipOption[];
+  activeWorkspaceId: string | null;
+  activeWorkspace: WorkspaceMembershipOption | null;
+  workspaceVersion: number;
+  workspaceSwitchNotice: string | null;
+  clearWorkspaceSwitchNotice: () => void;
+  switchWorkspace: (workspaceId: string) => boolean;
   isRecoveryMode: boolean;
   clearRecoveryMode: () => void;
   setPreviewRole: (role: UserRole) => void;
@@ -97,6 +111,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [hasWorkspaceMembership, setHasWorkspaceMembership] = useState(false);
   const [requestedAccountType, setRequestedAccountType] = useState<PublicAccountType | null>(null);
   const [roleLookupError, setRoleLookupError] = useState<string | null>(null);
+  const [memberships, setMemberships] = useState<WorkspaceMembershipOption[]>([]);
+  const [activeWorkspaceId, setActiveWorkspaceIdState] = useState<string | null>(null);
+  const [workspaceVersion, setWorkspaceVersion] = useState(0);
+  const [workspaceSwitchNotice, setWorkspaceSwitchNotice] = useState<string | null>(null);
   const [isRecoveryMode, setIsRecoveryMode] = useState<boolean>(() => {
     if (typeof window === 'undefined') return false;
     return /(?:^#|&|\?)type=recovery(?:&|$)/i.test(window.location.hash);
@@ -142,10 +160,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       hasMembership: boolean;
       requestedType: PublicAccountType | null;
       lookupError: string | null;
+      membershipOptions: WorkspaceMembershipOption[];
+      selectedWorkspaceId: string | null;
+      fellBackWorkspace: boolean;
     }> => {
       const client = getSupabaseBrowserClient();
       let membershipRows: Array<{ workspace_id: string; role: UserRole }> | null = null;
       let lookupError: string | null = null;
+      const workspaceMeta = new Map<string, { name: string | null; slug: string | null }>();
 
       if (client) {
         const { data, error } = await client
@@ -158,12 +180,38 @@ export function AuthProvider({ children }: { children: ReactNode }) {
           lookupError = error.message;
         } else if (Array.isArray(data)) {
           membershipRows = data;
+          const wsIds = [...new Set(data.map((r) => r.workspace_id).filter(Boolean))];
+          if (wsIds.length > 0) {
+            const { data: wsRows } = await client
+              .from('workspaces')
+              .select('id, name, slug')
+              .in('id', wsIds);
+            for (const ws of wsRows ?? []) {
+              workspaceMeta.set(ws.id, { name: ws.name ?? null, slug: ws.slug ?? null });
+            }
+          }
         }
       } else {
         lookupError = 'Supabase client is not configured.';
       }
 
       const resolved = resolveAuthoritativeRole(membershipRows, Boolean(lookupError));
+      const membershipOptions: WorkspaceMembershipOption[] = resolved.memberships.map((m) => ({
+        workspaceId: m.workspaceId,
+        role: m.role,
+        name: workspaceMeta.get(m.workspaceId)?.name ?? null,
+        slug: workspaceMeta.get(m.workspaceId)?.slug ?? null,
+      }));
+      const preferredId = getActiveWorkspaceId();
+      const selection = resolveSelectedWorkspace(membershipOptions, preferredId);
+      const effectiveRole = selection.selected ? selection.selected.role : resolved.role;
+      const selectedWorkspaceId = selection.selected?.workspaceId ?? null;
+      if (selectedWorkspaceId) {
+        setActiveWorkspaceId(selectedWorkspaceId);
+      } else if (!lookupError) {
+        setActiveWorkspaceId(null);
+      }
+
       const requestedType = readRequestedAccountType(authUser.user_metadata ?? null);
 
       return {
@@ -175,12 +223,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
             authUser.user_metadata.full_name.trim().length > 0
               ? authUser.user_metadata.full_name.trim()
               : null,
-          role: resolved.role,
+          role: effectiveRole,
         },
         source: resolved.roleSource,
         hasMembership: resolved.hasMembership,
         requestedType,
         lookupError,
+        membershipOptions,
+        selectedWorkspaceId,
+        fellBackWorkspace: selection.fellBack && Boolean(preferredId),
       };
     },
     []
@@ -192,11 +243,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
     const applyClearedSession = () => {
       lastSyncedUserIdRef.current = null;
+      setActiveWorkspaceId(null);
       setUser(null);
+      setMemberships([]);
+      setActiveWorkspaceIdState(null);
       setRoleSource('preview');
       setHasWorkspaceMembership(false);
       setRequestedAccountType(null);
       setRoleLookupError(null);
+      setWorkspaceSwitchNotice(null);
+      setWorkspaceVersion((v) => v + 1);
     };
 
     const applyVerifiedUser = async (authUser: {
@@ -208,10 +264,20 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       if (!active) return;
       lastSyncedUserIdRef.current = hydrated.user.id;
       setUser(hydrated.user);
+      setMemberships(hydrated.membershipOptions);
+      setActiveWorkspaceIdState(hydrated.selectedWorkspaceId);
       setRoleSource(hydrated.source);
       setHasWorkspaceMembership(hydrated.hasMembership);
       setRequestedAccountType(hydrated.requestedType);
       setRoleLookupError(hydrated.lookupError);
+      if (hydrated.fellBackWorkspace) {
+        setWorkspaceSwitchNotice(
+          hydrated.selectedWorkspaceId
+            ? 'Your previous workspace selection is no longer authorized. Switched to an authorized workspace.'
+            : 'No authorized workspace membership is available for this account.'
+        );
+        setWorkspaceVersion((v) => v + 1);
+      }
     };
 
     const syncSessionFromClient = async (signalType?: AuthSyncSignalType) => {
@@ -330,27 +396,74 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }
   }, []);
 
+  const clearWorkspaceSwitchNotice = useCallback(() => {
+    setWorkspaceSwitchNotice(null);
+  }, []);
+
+  const switchWorkspace = useCallback(
+    (workspaceId: string): boolean => {
+      const target = memberships.find((m) => m.workspaceId === workspaceId);
+      if (!target) {
+        setWorkspaceSwitchNotice('You do not have access to the requested workspace.');
+        return false;
+      }
+      if (target.workspaceId === activeWorkspaceId) {
+        return true;
+      }
+      setActiveWorkspaceId(target.workspaceId);
+      setActiveWorkspaceIdState(target.workspaceId);
+      setUser((prev) => (prev ? { ...prev, role: target.role } : prev));
+      setWorkspaceSwitchNotice(null);
+      setWorkspaceVersion((v) => v + 1);
+      return true;
+    },
+    [activeWorkspaceId, memberships]
+  );
+
   const refreshRole = useCallback(async () => {
     const client = getSupabaseBrowserClient();
     if (!client) return;
     const { data, error } = await client.auth.getUser();
     if (error || !data.user) {
       lastSyncedUserIdRef.current = null;
+      setActiveWorkspaceId(null);
       setUser(null);
+      setMemberships([]);
+      setActiveWorkspaceIdState(null);
       setRoleSource('preview');
       setHasWorkspaceMembership(false);
       setRequestedAccountType(null);
       setRoleLookupError(null);
+      setWorkspaceVersion((v) => v + 1);
       return;
     }
     const hydrated = await hydrateUserRole(data.user);
     lastSyncedUserIdRef.current = hydrated.user.id;
     setUser(hydrated.user);
+    setMemberships(hydrated.membershipOptions);
+    setActiveWorkspaceIdState(hydrated.selectedWorkspaceId);
     setRoleSource(hydrated.source);
     setHasWorkspaceMembership(hydrated.hasMembership);
     setRequestedAccountType(hydrated.requestedType);
     setRoleLookupError(hydrated.lookupError);
+    if (hydrated.fellBackWorkspace) {
+      setWorkspaceSwitchNotice(
+        hydrated.selectedWorkspaceId
+          ? 'Your previous workspace access was revoked. Switched to an authorized workspace.'
+          : 'No authorized workspace membership is available for this account.'
+      );
+      setWorkspaceVersion((v) => v + 1);
+    }
   }, [hydrateUserRole]);
+
+  useEffect(() => {
+    return onWorkspaceForbidden((info) => {
+      setWorkspaceSwitchNotice(
+        info.message || 'Access to the requested workspace was denied (403 WORKSPACE_FORBIDDEN).'
+      );
+      void refreshRole();
+    });
+  }, [refreshRole]);
 
   const signInWithEmail = useCallback(
     async (email: string, password: string): Promise<AuthResult> => {
@@ -372,10 +485,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         const hydrated = await hydrateUserRole(data.user);
         lastSyncedUserIdRef.current = hydrated.user.id;
         setUser(hydrated.user);
+        setMemberships(hydrated.membershipOptions);
+        setActiveWorkspaceIdState(hydrated.selectedWorkspaceId);
         setRoleSource(hydrated.source);
         setHasWorkspaceMembership(hydrated.hasMembership);
         setRequestedAccountType(hydrated.requestedType);
         setRoleLookupError(hydrated.lookupError);
+        setWorkspaceSwitchNotice(null);
+        setWorkspaceVersion((v) => v + 1);
       }
       authSyncRef.current?.publish('session_changed');
       return { ok: true };
@@ -461,10 +578,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const hydrated = await hydrateUserRole(data.user);
       lastSyncedUserIdRef.current = hydrated.user.id;
       setUser(hydrated.user);
+      setMemberships(hydrated.membershipOptions);
+      setActiveWorkspaceIdState(hydrated.selectedWorkspaceId);
       setRoleSource(hydrated.source);
       setHasWorkspaceMembership(hydrated.hasMembership);
       setRequestedAccountType(hydrated.requestedType);
       setRoleLookupError(hydrated.lookupError);
+      setWorkspaceSwitchNotice(null);
+      setWorkspaceVersion((v) => v + 1);
       authSyncRef.current?.publish('session_changed');
       return { ok: true };
     },
@@ -543,11 +664,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       await client.auth.signOut();
     }
     lastSyncedUserIdRef.current = null;
+    setActiveWorkspaceId(null);
     setUser(null);
+    setMemberships([]);
+    setActiveWorkspaceIdState(null);
     setRoleSource('preview');
     setHasWorkspaceMembership(false);
     setRequestedAccountType(null);
     setRoleLookupError(null);
+    setWorkspaceSwitchNotice(null);
+    setWorkspaceVersion((v) => v + 1);
     setIsRecoveryMode(false);
     authSyncRef.current?.publish('signed_out');
   }, []);
@@ -558,6 +684,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const can = useCallback(
     (permission: Permission) => hasPermission(activeRole, permission),
     [activeRole]
+  );
+
+  const activeWorkspace = useMemo(
+    () => memberships.find((m) => m.workspaceId === activeWorkspaceId) ?? null,
+    [activeWorkspaceId, memberships]
   );
 
   const value = useMemo<AuthContextValue>(
@@ -571,6 +702,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       hasWorkspaceMembership,
       requestedAccountType,
       roleLookupError,
+      memberships,
+      activeWorkspaceId,
+      activeWorkspace,
+      workspaceVersion,
+      workspaceSwitchNotice,
+      clearWorkspaceSwitchNotice,
+      switchWorkspace,
       isRecoveryMode,
       clearRecoveryMode,
       setPreviewRole,
@@ -597,6 +735,13 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       hasWorkspaceMembership,
       requestedAccountType,
       roleLookupError,
+      memberships,
+      activeWorkspaceId,
+      activeWorkspace,
+      workspaceVersion,
+      workspaceSwitchNotice,
+      clearWorkspaceSwitchNotice,
+      switchWorkspace,
       isRecoveryMode,
       clearRecoveryMode,
       setPreviewRole,

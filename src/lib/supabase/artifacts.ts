@@ -1,9 +1,16 @@
 import { getSupabaseBrowserClient } from './client';
+import { ROLE_DEFINITIONS } from '../../config/roles';
+import {
+  getActiveWorkspaceId,
+  resolveSelectedWorkspace,
+  setActiveWorkspaceId,
+} from '../workspace/activeWorkspace';
 import {
   classifyArtifactError,
   type ArtifactOperationErrorCode,
 } from '../../utils/artifactFilters';
 import type { Database, Json } from './types';
+import type { UserRole } from '../../types/auth';
 
 export { classifyArtifactError, type ArtifactOperationErrorCode };
 
@@ -23,12 +30,6 @@ function classifyError(error: { code?: string; message?: string; status?: number
   return classifyArtifactError(error);
 }
 
-const ROLE_PRIORITY: Record<string, number> = {
-  super_admin: 4,
-  admin_trainer: 3,
-  team_member: 2,
-  student_viewer: 1,
-};
 
 async function logAuditEventNonBlocking(input: {
   workspaceId: string;
@@ -82,17 +83,25 @@ async function resolveActiveMembership(): Promise<
     };
   }
 
-  const sorted = [...memberships].sort(
-    (a, b) => (ROLE_PRIORITY[b.role] ?? 0) - (ROLE_PRIORITY[a.role] ?? 0)
-  );
-  const active = sorted[0];
+  const mapped = memberships
+    .filter((m) => Boolean(ROLE_DEFINITIONS[m.role as UserRole]))
+    .map((m) => ({ workspaceId: m.workspace_id, role: m.role as UserRole }));
+  const { selected } = resolveSelectedWorkspace(mapped, getActiveWorkspaceId());
+  if (!selected) {
+    return {
+      ok: false,
+      errorCode: 'no_workspace',
+      errorMessage: 'No workspace membership assigned to this account.',
+    };
+  }
+  setActiveWorkspaceId(selected.workspaceId);
 
   return {
     ok: true,
     data: {
       userId: userData.user.id,
-      workspaceId: active.workspace_id,
-      role: active.role,
+      workspaceId: selected.workspaceId,
+      role: selected.role,
     },
   };
 }

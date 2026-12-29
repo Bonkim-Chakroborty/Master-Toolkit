@@ -1,8 +1,11 @@
 import { useCallback, useEffect, useState } from 'react';
+import { Lock } from 'lucide-react';
 import { I18nProvider, useI18n } from './i18n/I18nContext';
 import { AuthProvider, useAuth } from './lib/auth/AuthContext';
 import { useWorkspacePreferences } from './lib/useWorkspacePreferences';
 import type { WorkspaceArtifactRow } from './lib/supabase/artifacts';
+import { ROLE_DEFINITIONS } from './config/roles';
+import { TOOL_REGISTRY } from './config/toolRegistry';
 import { canRoleAccessTool } from './utils/toolFilters';
 import {
   buildHashForView,
@@ -81,14 +84,29 @@ const NON_TOOL_VIEWS = new Set<WorkspaceViewId>([
   'settings',
 ]);
 
+const VIEW_TO_TOOL = new Map<WorkspaceViewId, ToolDescriptor>();
+for (const tool of TOOL_REGISTRY) {
+  if (tool.viewId) {
+    VIEW_TO_TOOL.set(tool.viewId, tool);
+  }
+}
+
 function readInitialView(): WorkspaceViewId {
   if (typeof window === 'undefined') return 'dashboard';
   return resolveViewFromLocation(window.location);
 }
 
 function WorkspaceShell() {
-  const { t } = useI18n();
-  const { activeRole, isRecoveryMode } = useAuth();
+  const { t, locale, pick } = useI18n();
+  const {
+    user,
+    activeRole,
+    activeWorkspaceId,
+    workspaceVersion,
+    workspaceSwitchNotice,
+    clearWorkspaceSwitchNotice,
+    isRecoveryMode,
+  } = useAuth();
   const {
     pinnedToolIds,
     togglePin,
@@ -99,6 +117,7 @@ function WorkspaceShell() {
   } = useWorkspacePreferences();
 
   const [activeView, setActiveView] = useState<WorkspaceViewId>(readInitialView);
+  const activeViewTool = VIEW_TO_TOOL.get(activeView) ?? null;
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
   const [commandOpen, setCommandOpen] = useState(false);
   const [authModalOpen, setAuthModalOpen] = useState(false);
@@ -234,7 +253,49 @@ function WorkspaceShell() {
           onOpenAuthModal={() => setAuthModalOpen(true)}
         />
 
-        <main className="flex-1 w-full min-w-0 max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8">
+        <main
+          key={user ? `${activeWorkspaceId ?? 'none'}:${workspaceVersion}` : 'preview'}
+          className="flex-1 w-full min-w-0 max-w-[1280px] mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8"
+        >
+          {workspaceSwitchNotice && (
+            <div
+              role="alert"
+              className="mb-5 flex items-center justify-between gap-3 rounded-lg border border-[#FCD34D] bg-[#FFFBEB] px-4 py-2.5 text-xs text-[#92400E]"
+            >
+              <span>{workspaceSwitchNotice}</span>
+              <button
+                type="button"
+                onClick={clearWorkspaceSwitchNotice}
+                className="font-semibold underline hover:text-[#78350F] cursor-pointer shrink-0"
+              >
+                {locale === 'bn' ? 'বন্ধ করুন' : 'Dismiss'}
+              </button>
+            </div>
+          )}
+          {activeViewTool && !canRoleAccessTool(activeRole, activeViewTool) ? (
+            <div className="space-y-6">
+              <header className="pb-5 border-b border-[#E2E8F0]">
+                <h1 className="text-2xl font-bold text-[#0F172A]">
+                  {pick(activeViewTool.name)}
+                </h1>
+              </header>
+              <section className="rounded-xl border border-[#E2E8F0] bg-white p-8 text-center max-w-xl">
+                <Lock className="w-6 h-6 text-[#B45309] mx-auto" aria-hidden="true" />
+                <h2 className="text-base font-semibold text-[#0F172A] mt-3">
+                  {t.phase2.common.restrictedTitle}
+                </h2>
+                <p className="text-sm text-[#475569] mt-2">
+                  {locale === 'bn'
+                    ? `এই টুলটি ব্যবহারের জন্য ন্যূনতম ${pick(ROLE_DEFINITIONS[activeViewTool.minimumRole].label)} ভূমিকা প্রয়োজন।`
+                    : `This tool requires at least ${pick(ROLE_DEFINITIONS[activeViewTool.minimumRole].label)} access.`}
+                </p>
+                <p className="text-xs font-mono text-[#64748B] mt-3">
+                  {t.phase2.exports.activeRoleLabel} {activeRole}
+                </p>
+              </section>
+            </div>
+          ) : (
+            <>
           {activeView === 'dashboard' && (
             <DashboardView
               criteria={criteria}
@@ -382,6 +443,8 @@ function WorkspaceShell() {
           {activeView === 'admit_card_generator' && <AdmitCardGeneratorView />}
           {activeView === 'marksheet_generator' && <MarksheetGeneratorView />}
           {activeView === 'attachment_log' && <AttachmentLogView />}
+            </>
+          )}
         </main>
 
         <footer className="border-t border-[#E2E8F0] px-4 sm:px-6 lg:px-8 py-4 mt-auto">
